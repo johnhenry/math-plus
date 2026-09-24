@@ -19,6 +19,7 @@
     "test:bun": "bun test ./test/"
   },
   "dependencies": {
+    "@johnhenry/math-plus-special": "^0.0.0",
     "apache-arrow": "21.2.0"
   },
   "peerDependencies": {
