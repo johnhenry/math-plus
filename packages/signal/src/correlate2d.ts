@@ -1,7 +1,7 @@
 /**
  * correlate2D (issue #84) — true 2-D cross-correlation via FFT, upstream
  * for the generalized Wang tile laboratory's autocorrelation-surface
- * analysis (johnhenry/mallory#92): the standard repetitivity
+ * analysis (johnhenry/graphculator#92): the standard repetitivity
  * picture, bright peaks at every translation vector under which a tiling
  * approximately recurs. `correlate` (correlate.ts) is 1-D with row/column
  * BATCHING of a 2-D input, per its own doc comment — there is no genuine

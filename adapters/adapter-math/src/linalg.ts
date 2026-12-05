@@ -337,7 +337,7 @@ export interface PowerIterationResult {
  * free: takes a `matvec` closure (`v => A·v`) rather than a materialized
  * Tensor, so callers with an implicit/structural matrix (e.g. a height-h
  * strip's transfer matrix, `|tiles|^h × |tiles|^h` for the generalized
- * Wang tile laboratory, johnhenry/mallory#92 — dense enough that
+ * Wang tile laboratory, johnhenry/graphculator#92 — dense enough that
  * `eigGeneral`'s O(n³) Hessenberg-QR would be far too slow, or the matrix
  * may never need materializing at all) never need to build the matrix.
  * `eigGeneral` stays the differential-test oracle for small cases where

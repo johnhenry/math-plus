@@ -1,5 +1,5 @@
 /**
- * sosfiltfilt (Viaframe request, math-plus#173) -- zero-phase forward-backward
+ * sosfiltfilt (Mallory request, math-plus#173) -- zero-phase forward-backward
  * filtering with a cascade of second-order sections, following
  * `scipy.signal.sosfiltfilt` with its defaults: odd (anti-symmetric) edge
  * extension of `padlen` samples, and initial conditions from the steady-state
