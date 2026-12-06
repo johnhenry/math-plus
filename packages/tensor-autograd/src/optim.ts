@@ -33,7 +33,7 @@ interface SGDState {
 }
 
 /**
- * Momentum + Nesterov (issue #89, unblocks mallory#33's momentum
+ * Momentum + Nesterov (issue #89, unblocks graphculator#33's momentum
  * slider): `momentum`/`nesterov` both default to off (`0`/`false`), so
  * `new SGD(params, { lr })` is byte-identical to the pre-#89 plain-SGD
  * update — no existing caller's behavior changes. The momentum buffer is

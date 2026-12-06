@@ -45,7 +45,7 @@ so those tests can't silently skip; see [TESTING.md](./TESTING.md)).
 
 Packages are scoped `@johnhenry/math-plus-*` names. Originally this repo shipped unscoped
 `mallory-*` names, but the `@mallory` npm scope belongs to another user — the move to `@johnhenry`
-(alongside the sibling `math` and `mallory` repos, see `docs/FAMILY.md`) put every package in this
+(alongside the sibling `math` and `graphculator` repos, see `docs/FAMILY.md`) put every package in this
 family under one scope the project actually controls, with room for future family members. The
 root package is `private: true` and never publishes. `packages/interop-python` is a PyPI package
 outside both the npm and Cargo workspaces, released separately.
