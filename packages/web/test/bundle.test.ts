@@ -59,7 +59,7 @@ test("every bundle is one self-contained file: no import or export-from specifie
   }
 });
 
-// Each bundle is loaded as a host that gets a module as text loads it (Viaframe hands frames a Blob URL; Node takes a data: URL), in a process with the Node globals removed.
+// Each bundle is loaded as a host that gets a module as text loads it (Mallory hands frames a Blob URL; Node takes a data: URL), in a process with the Node globals removed.
 const LOADER = `
   const { readFileSync } = await import("node:fs"); // before the globals go: Bun's own internals need \`process\` while loading
   const g = globalThis;

@@ -68,7 +68,7 @@ test("@johnhenry/math-plus-frame-arrow's package.json lists @johnhenry/math-plus
   //
   // v1 exact-pinned this peer, which sounded safer but wasn't: it made
   // `npm install` ERESOLVE for any consumer already on a newer compatible
-  // tensor-core (johnhenry/math-plus#86, filed by mallory, which
+  // tensor-core (johnhenry/math-plus#86, filed by graphculator, which
   // depends on tensor-core ^0.1.0). frame-arrow's actual coupling to
   // tensor-core is a small, stable structural surface (see tensor.ts's own
   // doc comment -- no static or type-level dependency at all, only a
