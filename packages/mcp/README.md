@@ -17,6 +17,15 @@ npx math-plus-mcp
 claude mcp add math-plus -- npx math-plus-mcp
 ```
 
+## Skills
+
+The server also serves three agent skills about using it well, through the MCP
+[Skills extension](https://modelcontextprotocol.io) (SEP-2640, id
+`io.modelcontextprotocol/skills`): `math-plus-mcp` (start here),
+`math-plus-symbolic` and `math-plus-numeric`. They ship in the npm package
+under `skills/` and are listed by `skills/list` for clients that support the
+extension (protocol 2026-07-28); other clients just see the tools.
+
 ## Tools (v1)
 
 | Tool | What it does |
@@ -43,6 +52,18 @@ claude mcp add math-plus -- npx math-plus-mcp
   instead of exhausting host memory.
 - Tool failures return MCP `isError` results with the underlying message —
   never protocol-level exceptions.
+
+## Programmatic use
+
+```ts
+import { createServer, buildServer } from "@johnhenry/math-plus-mcp";
+
+const withSkills = await createServer(); // tools + bundled skills (what the CLI runs)
+const toolsOnly = buildServer();         // tools only, synchronous, as before
+```
+
+Built on `@modelcontextprotocol/server` 2.x (zod 4). Tool names, schemas and
+results are unchanged from the 1.x-SDK releases.
 
 ## What v1 does NOT do
 

@@ -17,7 +17,10 @@
  * producing them token-by-token); the numeric tools are conveniences over
  * tensor-core / adapter-math's linalg.
  */
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/server";
+import { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+import { nodeSkillFiles } from "@modelcontextprotocol/server/ext/skills/node";
 import { z } from "zod";
 import { Symbolic } from "@johnhenry/math";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
@@ -118,6 +121,20 @@ function tensorToJson(t: Tensor): unknown {
 
 // ---- server ------------------------------------------------------------------
 
+/** Directory holding the skills served over the Skills extension. Resolved relative to
+ * this module (`src/` in the repo, `dist/` once built), never the working directory,
+ * and shipped in the npm package via `files`. */
+export const skillsDir: string = fileURLToPath(new URL("../skills", import.meta.url));
+
+/** Load the bundled skills. Strict: a malformed skill fails loudly instead of being skipped. */
+export function loadSkills(): ReturnType<typeof SkillsExtension.load> {
+  return SkillsExtension.load(nodeSkillFiles(skillsDir), { strict: true });
+}
+
+/**
+ * The math tools as a bare `McpServer` (synchronous, no skills): the pre-v2 entry point,
+ * unchanged. Use {@link createServer} to also serve the bundled skills.
+ */
 export function buildServer(): McpServer {
   const server = new McpServer({ name: "@johnhenry/math-plus-mcp", version: "0.0.0" });
 
@@ -126,7 +143,7 @@ export function buildServer(): McpServer {
     {
       description:
         "Parse a math expression (e.g. 'x^2 + sin(x)*3') and return its normalized text form, LaTeX, and free variables. Use this to validate/normalize before other symbolic tools.",
-      inputSchema: { expression: z.string() },
+      inputSchema: z.object({ expression: z.string() }),
     },
     ({ expression }) => {
       try {
@@ -142,7 +159,7 @@ export function buildServer(): McpServer {
     "symbolic_simplify",
     {
       description: "Simplify a math expression symbolically (exact, not numeric). Returns text + LaTeX.",
-      inputSchema: { expression: z.string() },
+      inputSchema: z.object({ expression: z.string() }),
     },
     ({ expression }) => {
       try {
@@ -157,7 +174,7 @@ export function buildServer(): McpServer {
     "symbolic_differentiate",
     {
       description: "Differentiate an expression with respect to a variable (default 'x'). Exact symbolic result as text + LaTeX.",
-      inputSchema: { expression: z.string(), variable: z.string().default("x") },
+      inputSchema: z.object({ expression: z.string(), variable: z.string().default("x") }),
     },
     ({ expression, variable }) => {
       try {
@@ -173,12 +190,12 @@ export function buildServer(): McpServer {
     {
       description:
         "Integrate an expression with respect to a variable (default 'x'). Omit lower/upper for the indefinite integral (symbolic text + LaTeX, no '+C'); provide both for a definite integral (number).",
-      inputSchema: {
+      inputSchema: z.object({
         expression: z.string(),
         variable: z.string().default("x"),
         lower: z.number().optional(),
         upper: z.number().optional(),
-      },
+      }),
     },
     ({ expression, variable, lower, upper }) => {
       try {
@@ -200,7 +217,7 @@ export function buildServer(): McpServer {
     {
       description:
         "Solve an equation for a variable (default 'x'). Accepts 'lhs = rhs' or the zero-equals form (an expression assumed = 0). Polynomial equations up to degree 6. Returns all solutions as text + LaTeX.",
-      inputSchema: { expression: z.string(), variable: z.string().default("x") },
+      inputSchema: z.object({ expression: z.string(), variable: z.string().default("x") }),
     },
     ({ expression, variable }) => {
       try {
@@ -217,7 +234,7 @@ export function buildServer(): McpServer {
     {
       description:
         "Numerically evaluate an expression with the given variable values, e.g. expression='x^2+y', variables={x:3,y:1} -> 10.",
-      inputSchema: { expression: z.string(), variables: z.record(z.number()).default({}) },
+      inputSchema: z.object({ expression: z.string(), variables: z.record(z.string(), z.number()).default({}) }),
     },
     ({ expression, variables }) => {
       try {
@@ -233,7 +250,7 @@ export function buildServer(): McpServer {
     {
       description:
         "Solve the linear system A·x = b exactly (LU with partial pivoting). a: square matrix as number[][]; b: number[]. Returns x as number[].",
-      inputSchema: { a: z.array(z.array(z.number())), b: z.array(z.number()) },
+      inputSchema: z.object({ a: z.array(z.array(z.number())), b: z.array(z.number()) }),
     },
     ({ a, b }) => {
       try {
@@ -253,7 +270,7 @@ export function buildServer(): McpServer {
     {
       description:
         `Run a short pipeline of named numeric ops over a matrix (number[][]), NOT arbitrary code. Ops: ${Object.keys(PIPELINE_OPS).join(", ")}. Each step: {op, axis?, scalar?, shape?}. Returns the resulting value/array plus its shape.`,
-      inputSchema: {
+      inputSchema: z.object({
         data: z.array(z.array(z.number())),
         ops: z
           .array(
@@ -265,7 +282,7 @@ export function buildServer(): McpServer {
             }),
           )
           .max(16),
-      },
+      }),
     },
     ({ data, ops }) => {
       try {
@@ -287,7 +304,7 @@ export function buildServer(): McpServer {
     "stats_summary",
     {
       description: "Descriptive statistics for a list of numbers: count, mean, population/sample std, min, max, median.",
-      inputSchema: { values: z.array(z.number()).min(1).max(MAX_ELEMENTS) },
+      inputSchema: z.object({ values: z.array(z.number()).min(1).max(MAX_ELEMENTS) }),
     },
     ({ values }) => {
       try {
@@ -313,5 +330,17 @@ export function buildServer(): McpServer {
     },
   );
 
+  return server;
+}
+
+/**
+ * The math tools plus the bundled skills (SEP-2640 Skills extension: `skills/list`,
+ * `skills/get`, `skill://` resources). Async because the skill catalog is read from disk.
+ * Pass a catalog from {@link loadSkills} to reuse one across servers; one catalog may be
+ * attached to any number of servers, but each server takes only one skills extension.
+ */
+export async function createServer(catalog?: Awaited<ReturnType<typeof loadSkills>>): Promise<McpServer> {
+  const server = buildServer();
+  (catalog ?? (await loadSkills())).attach(server);
   return server;
 }

@@ -1,0 +1,649 @@
+{
+  "tools": [
+    {
+      "name": "linalg_solve",
+      "description": "Solve the linear system A·x = b exactly (LU with partial pivoting). a: square matrix as number[][]; b: number[]. Returns x as number[].",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "stats_summary",
+      "description": "Descriptive statistics for a list of numbers: count, mean, population/sample std, min, max, median.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 1,
+            "maxItems": 1000000
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_differentiate",
+      "description": "Differentiate an expression with respect to a variable (default 'x'). Exact symbolic result as text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "type": "string",
+            "default": "x"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_evaluate",
+      "description": "Numerically evaluate an expression with the given variable values, e.g. expression='x^2+y', variables={x:3,y:1} -> 10.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {}
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_integrate",
+      "description": "Integrate an expression with respect to a variable (default 'x'). Omit lower/upper for the indefinite integral (symbolic text + LaTeX, no '+C'); provide both for a definite integral (number).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "type": "string",
+            "default": "x"
+          },
+          "lower": {
+            "type": "number"
+          },
+          "upper": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_parse",
+      "description": "Parse a math expression (e.g. 'x^2 + sin(x)*3') and return its normalized text form, LaTeX, and free variables. Use this to validate/normalize before other symbolic tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_simplify",
+      "description": "Simplify a math expression symbolically (exact, not numeric). Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "symbolic_solve",
+      "description": "Solve an equation for a variable (default 'x'). Accepts 'lhs = rhs' or the zero-equals form (an expression assumed = 0). Polynomial equations up to degree 6. Returns all solutions as text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "type": "string",
+            "default": "x"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "tensor_pipeline",
+      "description": "Run a short pipeline of named numeric ops over a matrix (number[][]), NOT arbitrary code. Ops: sum, mean, min, max, abs, exp, log, sqrt, neg, transpose, reshape, addScalar, mulScalar. Each step: {op, axis?, scalar?, shape?}. Returns the resulting value/array plus its shape.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string"
+                },
+                "axis": {
+                  "type": "integer"
+                },
+                "scalar": {
+                  "type": "number"
+                },
+                "shape": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "data",
+          "ops"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ],
+  "results": [
+    {
+      "name": "symbolic_parse",
+      "arguments": {
+        "expression": "x^2 + sin(y)*3"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"x^2 + sin(y)*3\",\n  \"latex\": \"x^{2} + \\\\sin\\\\left(y\\\\right) \\\\cdot 3\",\n  \"freeVariables\": [\n    \"x\",\n    \"y\"\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_parse",
+      "arguments": {
+        "expression": "x +* 2)("
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: Unexpected token at 2: *2)("
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "symbolic_simplify",
+      "arguments": {
+        "expression": "x + x + 2*x"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"4*x\",\n  \"latex\": \"4 \\\\cdot x\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_differentiate",
+      "arguments": {
+        "expression": "x^3"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"3*x^2\",\n  \"latex\": \"3 \\\\cdot x^{2}\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_differentiate",
+      "arguments": {
+        "expression": "x^2*y",
+        "variable": "y"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"x^2\",\n  \"latex\": \"x^{2}\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_integrate",
+      "arguments": {
+        "expression": "2*x"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"x^2\",\n  \"latex\": \"x^{2}\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_integrate",
+      "arguments": {
+        "expression": "2*x",
+        "lower": 0,
+        "upper": 3
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"value\": 9\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_integrate",
+      "arguments": {
+        "expression": "2*x",
+        "lower": 0
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: provide both lower and upper for a definite integral, or neither"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "symbolic_solve",
+      "arguments": {
+        "expression": "x^2 = 4"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"solutions\": [\n    {\n      \"text\": \"2\",\n      \"latex\": \"2\"\n    },\n    {\n      \"text\": \"-2\",\n      \"latex\": \"-2\"\n    }\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_solve",
+      "arguments": {
+        "expression": "x^2 - 4"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"solutions\": [\n    {\n      \"text\": \"2\",\n      \"latex\": \"2\"\n    },\n    {\n      \"text\": \"-2\",\n      \"latex\": \"-2\"\n    }\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_solve",
+      "arguments": {
+        "expression": "a=b=c"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: expression may contain at most one '='"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "symbolic_evaluate",
+      "arguments": {
+        "expression": "x^2+y",
+        "variables": {
+          "x": 3,
+          "y": 1
+        }
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"value\": 10\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_evaluate",
+      "arguments": {
+        "expression": "x^2"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"value\": null\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            2,
+            1
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "b": [
+          5,
+          9
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"x\": [\n    3,\n    -1\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "b": [
+          1,
+          2
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a rows must all have the same length"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "tensor_pipeline",
+      "arguments": {
+        "data": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "ops": [
+          {
+            "op": "transpose"
+          },
+          {
+            "op": "sum",
+            "axis": 0
+          }
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"shape\": [\n    2\n  ],\n  \"result\": [\n    3,\n    7\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tensor_pipeline",
+      "arguments": {
+        "data": [
+          [
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "op": "evalJs"
+          }
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: unknown op \"evalJs\" -- the closed op set is: sum, mean, min, max, abs, exp, log, sqrt, neg, transpose, reshape, addScalar, mulScalar"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "tensor_pipeline",
+      "arguments": {
+        "data": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "ops": [
+          {
+            "op": "reshape"
+          }
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: reshape requires a shape parameter"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "stats_summary",
+      "arguments": {
+        "values": [
+          2,
+          4,
+          4,
+          4,
+          5,
+          5,
+          7,
+          9
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"count\": 8,\n  \"mean\": 5,\n  \"populationStd\": 2,\n  \"sampleStd\": 2.138089935299395,\n  \"min\": 2,\n  \"max\": 9,\n  \"median\": 4.5\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stats_summary",
+      "arguments": {
+        "values": []
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool stats_summary: Array must contain at least 1 element(s) at values"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "stats_summary",
+      "arguments": {
+        "values": "nope"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool stats_summary: Expected array, received string at values"
+          }
+        ],
+        "isError": true
+      }
+    }
+  ]
+}
