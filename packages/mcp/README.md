@@ -62,6 +62,24 @@ const withSkills = await createServer(); // tools + bundled skills (what the CLI
 const toolsOnly = buildServer();         // tools only, synchronous, as before
 ```
 
+### Mounting the tools on your own server
+
+To add the nine tools to an `McpServer` you already run (your own name, version, other tools), use
+`registerMathTools`. It creates no server and attaches no skills; tool names, descriptions, schemas and
+results are exactly what `buildServer()` serves.
+
+```ts
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerMathTools } from "@johnhenry/math-plus-mcp";
+
+const server = new McpServer({ name: "my-server", version: "1.0.0" });
+registerMathTools(server); // once per server: a second call throws the SDK's duplicate-tool error
+```
+
+`@modelcontextprotocol/server` (^2.5.0) and `zod` (^4.2.0) are **peer dependencies**, so your app and this
+package share one copy (needed for the `McpServer` you pass in to accept these tools' zod schemas). npm 7+
+installs them for you; with pnpm/yarn, add them to your own dependencies.
+
 Built on `@modelcontextprotocol/server` 2.x (zod 4). Tool names, schemas and
 results are unchanged from the 1.x-SDK releases.
 

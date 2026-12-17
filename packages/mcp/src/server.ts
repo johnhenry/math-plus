@@ -151,7 +151,20 @@ export async function loadSkills(): Promise<SkillsCatalog> {
  */
 export function buildServer(): McpServer {
   const server = new McpServer({ name: "@johnhenry/math-plus-mcp", version: "0.0.0" });
+  registerMathTools(server);
+  return server;
+}
 
+/**
+ * Register exactly the nine math tools (`symbolic_parse`, `symbolic_simplify`, `symbolic_differentiate`,
+ * `symbolic_integrate`, `symbolic_solve`, `symbolic_evaluate`, `linalg_solve`, `tensor_pipeline`,
+ * `stats_summary`) on a server you own. It creates no server, attaches no skills and does not touch the
+ * server's name, version or capabilities beyond what `registerTool` itself does.
+ *
+ * Not idempotent: calling it twice on the same server throws the SDK's duplicate-registration error
+ * (and may leave the first call's tools in place), as would registering any tool name twice.
+ */
+export function registerMathTools(server: McpServer): void {
   server.registerTool(
     "symbolic_parse",
     {
@@ -343,8 +356,6 @@ export function buildServer(): McpServer {
       }
     },
   );
-
-  return server;
 }
 
 /**

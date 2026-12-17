@@ -25,9 +25,7 @@
   "dependencies": {
     "@johnhenry/math": "^0.0.1",
     "@johnhenry/math-plus-adapter-math": "^0.0.5",
-    "@johnhenry/math-plus-tensor-core": "^0.2.1",
-    "@modelcontextprotocol/server": "^2.5.0",
-    "zod": "^4.2.0"
+    "@johnhenry/math-plus-tensor-core": "^0.2.1"
   },
   "repository": {
     "type": "git",
@@ -45,6 +43,12 @@
   },
   "homepage": "https://github.com/johnhenry/math-plus/tree/main/packages/mcp",
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.5.0"
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.2.0"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.2.0"
   }
 }
