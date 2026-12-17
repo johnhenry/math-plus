@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server exposing @johnhenry/math Symbolic evaluation + guarded tensor/linalg computation as agent-callable tools (issue #45) — no arbitrary code execution, structured inputs only",
   "type": "module",
   "exports": {
