@@ -20,7 +20,7 @@ All take `expression` (string). Output objects have `text` (re-parseable) and `l
 - Bad syntax from the parser, for example `Error: Unexpected token at 2: *2)(`.
 - `Error: provide both lower and upper for a definite integral, or neither`.
 - `Error: expression may contain at most one '='` (solve).
-- `Error: solve: expression is not a polynomial in "x" of degree <= 6.` (solve; also raised when the equation
+- `Error: solve: expression is not a polynomial in "x" of degree ≤ 6.` (solve; also raised when the equation
   does not contain a polynomial in the chosen variable, or has symbolic coefficients).
 - `Error: This expression cannot be integrated by the elementary rules implemented.`
 - `Error: log() expects 2 arguments (base, x), got 1` (evaluate).

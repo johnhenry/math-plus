@@ -17,13 +17,16 @@ const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("
 import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { buildServer, createServer, skillsDir } from "../src/server.ts";
+import { buildServer, createServer, skillsDir as maybeSkillsDir } from "../src/server.ts";
 import { calls } from "./fixtures/calls.ts";
 
 const baseline = JSON.parse(readFileSync(new URL("./fixtures/baseline.json", import.meta.url), "utf8")) as {
   tools: Array<{ name: string; description?: string; inputSchema: any }>;
   results: Array<{ name: string; arguments: Record<string, unknown>; result: { content: Array<{ type: string; text: string }>; isError?: boolean } }>;
 };
+
+if (maybeSkillsDir === undefined) throw new Error("tests run from a file: URL, so skillsDir must be set");
+const skillsDir: string = maybeSkillsDir;
 
 const EXPECTED_SKILLS = ["math-plus-mcp", "math-plus-numeric", "math-plus-symbolic"];
 

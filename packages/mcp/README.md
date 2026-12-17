@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/%40johnhenry%2Fmath-plus-mcp.svg)](https://www.npmjs.com/package/@johnhenry/math-plus-mcp)
 [![license](https://img.shields.io/npm/l/%40johnhenry%2Fmath-plus-mcp.svg)](../../LICENSE)
 
-An [MCP](https://modelcontextprotocol.io) server exposing the math family's
+An [MCP](https://modelcontextprotocol.io/extensions/skills/overview) server exposing the math family's
 math engines as agent-callable tools: exact symbolic computation
 (@johnhenry/math's `Symbolic` CAS) plus guarded numeric tensor/linalg/stats
 conveniences. Fast-starting, pure JS, no kernel, no license check — run it
@@ -20,7 +20,7 @@ claude mcp add math-plus -- npx math-plus-mcp
 ## Skills
 
 The server also serves three agent skills about using it well, through the MCP
-[Skills extension](https://modelcontextprotocol.io) (SEP-2640, id
+[Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) (SEP-2640, id
 `io.modelcontextprotocol/skills`): `math-plus-mcp` (start here),
 `math-plus-symbolic` and `math-plus-numeric`. They ship in the npm package
 under `skills/` and are listed by `skills/list` for clients that support the

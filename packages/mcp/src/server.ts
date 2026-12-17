@@ -17,10 +17,11 @@
  * producing them token-by-token); the numeric tools are conveniences over
  * tensor-core / adapter-math's linalg.
  */
-import { fileURLToPath } from "node:url";
+// Namespace import, and the skills modules are imported lazily inside loadSkills(): `buildServer()` (and
+// so a browser bundle that only wants the tools) must not pull in `node:fs` at module load.
+import * as nodeUrl from "node:url";
 import { McpServer } from "@modelcontextprotocol/server";
-import { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
-import { nodeSkillFiles } from "@modelcontextprotocol/server/ext/skills/node";
+import type { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { z } from "zod";
 import { Symbolic } from "@johnhenry/math";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
@@ -123,11 +124,24 @@ function tensorToJson(t: Tensor): unknown {
 
 /** Directory holding the skills served over the Skills extension. Resolved relative to
  * this module (`src/` in the repo, `dist/` once built), never the working directory,
- * and shipped in the npm package via `files`. */
-export const skillsDir: string = fileURLToPath(new URL("../skills", import.meta.url));
+ * and shipped in the npm package via `files`. `undefined` when the module is not loaded from
+ * a `file:` URL (for example imported over https from JSR by Deno): there is no directory to
+ * read then, and {@link createServer} degrades to tools only instead of failing at import. */
+export const skillsDir: string | undefined = (() => {
+  const url = new URL("../skills", import.meta.url);
+  return url.protocol === "file:" ? nodeUrl.fileURLToPath(url) : undefined;
+})();
+
+/** The loaded skill catalog (attach it to any number of servers). */
+export type SkillsCatalog = Awaited<ReturnType<typeof SkillsExtension.load>>;
 
 /** Load the bundled skills. Strict: a malformed skill fails loudly instead of being skipped. */
-export function loadSkills(): ReturnType<typeof SkillsExtension.load> {
+export async function loadSkills(): Promise<SkillsCatalog> {
+  if (skillsDir === undefined) throw new Error("bundled skills are not available: this module was not loaded from a file: URL");
+  const [{ SkillsExtension }, { nodeSkillFiles }] = await Promise.all([
+    import("@modelcontextprotocol/server/ext/skills"),
+    import("@modelcontextprotocol/server/ext/skills/node"),
+  ]);
   return SkillsExtension.load(nodeSkillFiles(skillsDir), { strict: true });
 }
 
@@ -339,8 +353,9 @@ export function buildServer(): McpServer {
  * Pass a catalog from {@link loadSkills} to reuse one across servers; one catalog may be
  * attached to any number of servers, but each server takes only one skills extension.
  */
-export async function createServer(catalog?: Awaited<ReturnType<typeof loadSkills>>): Promise<McpServer> {
+export async function createServer(catalog?: SkillsCatalog): Promise<McpServer> {
   const server = buildServer();
+  if (catalog === undefined && skillsDir === undefined) return server; // e.g. JSR over https: tools only
   (catalog ?? (await loadSkills())).attach(server);
   return server;
 }
