@@ -34,7 +34,13 @@ test("registers the 9 tools on a foreign server, identical to buildServer()", as
   assert.deepEqual(a.map((t) => t.name), baseline.tools.map((t) => t.name));
   assert.equal(a.length, 9);
   assert.deepEqual(a, b); // names, descriptions and schemas byte-identical to what buildServer() serves
-  for (const [i, t] of a.entries()) assert.equal(t.description, baseline.tools[i]!.description);
+  for (const [i, t] of a.entries()) {
+    const base = baseline.tools[i]!;
+    assert.equal(t.description, base.description);
+    // Independent of buildServer() (which delegates to registerMathTools): the baseline's property set and required list.
+    assert.deepEqual(Object.keys(t.inputSchema.properties ?? {}).sort(), Object.keys(base.inputSchema.properties ?? {}).sort(), `${t.name} properties`);
+    assert.deepEqual([...(t.inputSchema.required ?? [])].sort(), [...(base.inputSchema.required ?? [])].sort(), `${t.name} required`);
+  }
   await mine.close();
   await ref.close();
 });

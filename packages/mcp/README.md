@@ -77,8 +77,8 @@ registerMathTools(server); // once per server: a second call throws the SDK's du
 ```
 
 `@modelcontextprotocol/server` (^2.5.0) and `zod` (^4.2.0) are **peer dependencies**, so your app and this
-package share one copy (needed for the `McpServer` you pass in to accept these tools' zod schemas). npm 7+
-installs them for you; with pnpm/yarn, add them to your own dependencies.
+package share one copy (needed for the `McpServer` you pass in to accept these tools' zod schemas). npm 7+, pnpm 8+ and Bun
+install them for you; with Yarn, older pnpm or `legacy-peer-deps`, add them to your own dependencies.
 
 Built on `@modelcontextprotocol/server` 2.x (zod 4). Tool names, schemas and
 results are unchanged from the 1.x-SDK releases.
