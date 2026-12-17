@@ -4,8 +4,8 @@
 // arbitrary code execution, every limit a hard constant.
 //
 // Run: npm install && npm run build && node examples/09-mcp-tools.mjs
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { buildServer } from "@johnhenry/math-plus-mcp";
 
 const server = buildServer();
