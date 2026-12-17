@@ -1,1 +1,1 @@
-export { buildServer, createServer, loadSkills, skillsDir } from "./server.ts";
+export { buildServer, createServer, loadSkills, registerMathTools, skillsDir } from "./server.ts";
