@@ -6,7 +6,10 @@
  * `sandbox.ts` is the second line of defence for what static counting cannot predict (for example how many
  * L'Hopital rounds a limit needs).
  *
- * The nine original tools do not use these guards (their inputs and outputs are frozen by the baseline fixture).
+ * The nine original tools do not use the size guards above (their inputs and outputs are frozen by the baseline
+ * fixture), except for the two checks that bound a loop the engine runs term by term: {@link iterationWork}
+ * (`symbolic_evaluate`, definite `symbolic_integrate`) and {@link MAX_SOLVE_DIM} (`linalg_solve`). Inputs under
+ * those limits produce byte-identical results.
  */
 import { Symbolic } from "@johnhenry/math";
 
@@ -32,6 +35,12 @@ export const MAX_TAYLOR_NODES = 10_000;
 export const MAX_SYSTEM_SIZE = 20;
 /** Largest matrix dimension for `linalg_ops` (inverse is O(n^4) in the reference implementation). */
 export const MAX_LINALG_DIM = 100;
+/** Largest `linalg_solve` system. LU is O(n^3) on the main thread: 500 x 500 takes about 1.7 s, 1000 x 1000 about 14 s. */
+export const MAX_SOLVE_DIM = 500;
+/** Most `sum`/`product` body evaluations one `symbolic_evaluate` call may run (about 0.6 s; 1e8 took 12 s). */
+export const MAX_EVAL_WORK = 5_000_000;
+/** Most body evaluations in a definite `symbolic_integrate` (the engine evaluates the integrand about 1500 times, so this is a few seconds). */
+export const MAX_INTEGRAL_WORK = 20_000;
 
 function children(e: Expr): Expr[] {
   switch (e.type) {
@@ -168,4 +177,38 @@ export function estimateExpandedTerms(root: Expr): number {
   };
   visit(root);
   return max;
+}
+
+/**
+ * Body evaluations a numeric evaluation of `root` would run inside `sum` / `product` (nested ranges multiply; the
+ * body's own node count is not included, so this is a lower bound on the work). Bounds are numbers, or are
+ * evaluated with `variables`; a bound that cannot be evaluated yet (it depends on an integration variable) counts as 1,
+ * so this is a guard against the obvious runaway loop, not a proof of cost. Iterative, so a deep tree cannot overflow the stack.
+ */
+export function iterationWork(root: Expr, variables: Record<string, number> = {}): number {
+  const bound = (e: Expr): number | undefined => {
+    if (e.type === "const") return e.value;
+    try {
+      const v = Symbolic.evaluate(e, variables);
+      return Number.isFinite(v) ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  let work = 0;
+  const stack: Array<{ e: Expr; span: number }> = [{ e: root, span: 1 }];
+  while (stack.length > 0) {
+    const { e, span } = stack.pop() as { e: Expr; span: number };
+    let childSpan = span;
+    if (e.type === "sum" || e.type === "product") {
+      const from = bound(e.from);
+      const to = bound(e.to);
+      const n = from === undefined || to === undefined ? 1 : Math.max(0, Math.floor(to) - Math.ceil(from) + 1);
+      childSpan = Math.min(span * n, SATURATE);
+      work += childSpan;
+      if (work >= SATURATE) return SATURATE;
+    }
+    for (const c of children(e)) stack.push({ e: c, span: childSpan });
+  }
+  return work;
 }

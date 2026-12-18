@@ -25,7 +25,15 @@ import type { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { z } from "zod";
 import { Symbolic } from "@johnhenry/math";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
-import { MAX_LINALG_DIM, MAX_SYSTEM_SIZE, MAX_TAYLOR_ORDER } from "./guards.ts";
+import {
+  MAX_EVAL_WORK,
+  MAX_INTEGRAL_WORK,
+  MAX_LINALG_DIM,
+  MAX_SOLVE_DIM,
+  MAX_SYSTEM_SIZE,
+  MAX_TAYLOR_ORDER,
+  iterationWork,
+} from "./guards.ts";
 import { checkedSolve, requireSquare } from "./linalg.ts";
 import { asZeroEquals, type Request } from "./compute.ts";
 import { runCompute } from "./sandbox.ts";
@@ -60,6 +68,14 @@ function err(e: unknown): ToolResult {
  * by these same tools) and LaTeX (renderable). */
 function exprOut(expr: Parameters<typeof Symbolic.toString>[0]): { text: string; latex: string } {
   return { text: Symbolic.toString(expr), latex: Symbolic.toLatex(expr) };
+}
+
+/** Refuses a `sum`/`product` the engine would run term by term for longer than `max` iterations (the one runaway loop in the original tools; see guards.ts). */
+function limitWork(expression: string, max: number, verb: string, variables: Record<string, number> = {}): void {
+  const work = iterationWork(Symbolic.parse(expression), variables);
+  if (work > max) {
+    throw new Error(`${verb} this would run a sum or product for about ${work.toExponential(1)} iterations; the limit is ${max.toExponential(0)}. Shorten the range or sum it by hand`);
+  }
 }
 
 function toNumberMatrix(rows: number[][], what: string): Tensor {
@@ -260,6 +276,7 @@ export function registerMathTools(server: McpServer): void {
           throw new Error("provide both lower and upper for a definite integral, or neither");
         }
         if (lower !== undefined && upper !== undefined) {
+          limitWork(expression, MAX_INTEGRAL_WORK, "integrating");
           return ok({ value: Symbolic.integrateDefinite(expression, lower, upper, variable) });
         }
         return ok(exprOut(Symbolic.integrate(expression, variable)));
@@ -299,6 +316,7 @@ export function registerMathTools(server: McpServer): void {
     },
     ({ expression, variables }) => {
       try {
+        limitWork(expression, MAX_EVAL_WORK, "evaluating", variables);
         return ok({ value: Symbolic.evaluate(expression, variables) }) as never;
       } catch (e) {
         return err(e);
@@ -320,6 +338,7 @@ export function registerMathTools(server: McpServer): void {
         if (b.length > MAX_ELEMENTS) throw new Error(`b exceeds the ${MAX_ELEMENTS}-element cap`);
         toNumberMatrix(a, "a"); // non-empty, rectangular, element cap (the messages predate 0.3.0)
         const n = requireSquare(a);
+        if (n > MAX_SOLVE_DIM) throw new Error(`a is ${n} x ${n}; linalg_solve accepts at most ${MAX_SOLVE_DIM} x ${MAX_SOLVE_DIM}`);
         if (b.length !== n) throw new Error(`b must have ${n} entries (one per row of a), got ${b.length}`);
         return ok(checkedSolve(a, b)) as never;
       } catch (e) {

@@ -136,6 +136,77 @@ function twoSidedMismatch(expr: Parameters<typeof Symbolic.evaluate>[0], variabl
   return jump || pole ? { left: l, right: r } : undefined;
 }
 
+/** Offsets from the point, 0.1 down to 0.001 in thirteen geometric steps. Large enough to stay above cancellation noise for the usual 0/0 forms, small enough to show where the expression is heading. */
+const LADDER = Array.from({ length: 13 }, (_, k) => 0.1 * 10 ** (-k / 6));
+
+/**
+ * The expression's own values on one side of `point`, nearest last; `undefined` when any is not finite (a domain
+ * edge or a pole nearby), in which case there is nothing to cross-check against.
+ */
+function sideValues(expr: Expr, variable: string, point: number, sign: 1 | -1): number[] | undefined {
+  const out: number[] = [];
+  for (const h of LADDER) {
+    let y: number;
+    try {
+      y = Symbolic.evaluate(expr, { [variable]: point + sign * h });
+    } catch {
+      return undefined;
+    }
+    if (!Number.isFinite(y)) return undefined;
+    out.push(y);
+  }
+  return out;
+}
+
+/**
+ * The engine computes a limit numerically (a one-sided step of about 1e-6, then L'Hopital rounds), which is unreliable
+ * for two families the engine cannot see: an expression that oscillates (cos(1/x) from the right answers 0.937) and a
+ * 0/0 form whose cancellation noise at 1e-6 swamps the value ((exp(x^2)-1-x^2-x^4/2)/x^6 at 0 answers 8.9e19 instead of
+ * 1/6). Before a finite answer is returned it is checked against the expression's own values on the side(s) being
+ * approached, and the call fails instead of returning a confident wrong number when
+ *   - the values settle (four in a row within 1%) and the engine's answer is more than 5% away from where they settled, or
+ *   - they never settle and keep changing direction with amplitude (they oscillate, so the limit does not exist).
+ * Slowly converging or noisy cases satisfy neither test and keep the engine's answer.
+ */
+function crossCheckLimit(expr: Expr, variable: string, point: number, direction: "left" | "right" | "both", value: number): void {
+  if (!Number.isFinite(value)) return;
+  const sides: Array<["left" | "right", 1 | -1]> = direction === "left" ? [["left", -1]] : direction === "right" ? [["right", 1]] : [["left", -1], ["right", 1]];
+  for (const [name, sign] of sides) {
+    const vals = sideValues(expr, variable, point, sign);
+    if (vals === undefined) continue;
+    // The earliest four consecutive values within 1% of each other: where the expression has settled before cancellation
+    // noise (which starts around an offset of 1e-2 for a high-order 0/0 form) can set in.
+    let settled: number | undefined;
+    for (let i = 0; i + 3 < vals.length; i++) {
+      const w = vals.slice(i, i + 4);
+      if (Math.max(...w) - Math.min(...w) <= 0.01 * Math.max(1, Math.abs(w[3] as number))) {
+        settled = w[3] as number;
+        break;
+      }
+    }
+    if (settled !== undefined) {
+      if (Math.abs(value - settled) > 0.05 * Math.max(1, Math.abs(settled))) {
+        throw new Error(
+          `the numerical limit (${fmt(value)}) disagrees with the expression's own values from the ${name}, which settle near ${fmt(settled)}; the engine's method is not reliable for this expression, so no value is returned`,
+        );
+      }
+      continue;
+    }
+    const scale = Math.max(1, ...vals.map(Math.abs));
+    let flips = 0;
+    let prev = 0;
+    for (let i = 1; i < vals.length; i++) {
+      const d = (vals[i] as number) - (vals[i - 1] as number);
+      if (Math.abs(d) <= 1e-3 * scale) continue;
+      if (prev !== 0 && Math.sign(d) !== prev) flips++;
+      prev = Math.sign(d);
+    }
+    if (flips >= 3) {
+      throw new Error(`the expression oscillates as ${variable} approaches ${point} from the ${name}, so the limit does not exist (the numerical answer would have been ${fmt(value)})`);
+    }
+  }
+}
+
 function limit(req: Extract<Request, { tool: "symbolic_limit" }>): unknown {
   const { expr } = checkExpression(req.expression);
   if (req.point === "inf" || req.point === "-inf") {
@@ -149,7 +220,31 @@ function limit(req: Extract<Request, { tool: "symbolic_limit" }>): unknown {
       );
     }
   }
-  return { value: Symbolic.limit(expr, req.variable, req.point, req.direction) };
+  const value = Symbolic.limit(expr, req.variable, req.point, req.direction);
+  crossCheckLimit(expr, req.variable, req.point, req.direction, value);
+  return { value };
+}
+
+/**
+ * A derivative that is not continuous at the center (abs, sign, floor): the gap between its values just left and just
+ * right of the center stays the same when the offset shrinks tenfold (a smooth function's gap shrinks with it, and
+ * evaluation noise is far below 1e-3). `undefined` when there is no such jump or the values cannot be evaluated.
+ */
+function jumpAcross(term: Expr, variable: string, center: number): { left: number; right: number } | undefined {
+  const d2 = 1e-9 * Math.max(1, Math.abs(center));
+  const at = (x: number): number => {
+    try {
+      return Symbolic.evaluate(term, { [variable]: x });
+    } catch {
+      return NaN;
+    }
+  };
+  const [l1, r1, l2, r2] = [at(center - 10 * d2), at(center + 10 * d2), at(center - d2), at(center + d2)];
+  if (![l1, r1, l2, r2].every(Number.isFinite)) return undefined;
+  const gap1 = Math.abs(l1 - r1);
+  const gap2 = Math.abs(l2 - r2);
+  const scale = Math.max(1, Math.abs(l2), Math.abs(r2));
+  return gap2 > 1e-3 * scale && gap2 >= 0.5 * gap1 ? { left: l2, right: r2 } : undefined;
 }
 
 /**
@@ -163,6 +258,10 @@ function limit(req: Extract<Request, { tool: "symbolic_limit" }>): unknown {
 function taylor(req: Extract<Request, { tool: "symbolic_taylor" }>): unknown {
   const { variable: v, center, order } = req;
   let term = checkExpression(req.expression).expr;
+  const others = Symbolic.freeVariables(term).filter((name) => name !== v);
+  if (others.length > 0) {
+    throw new Error(`the expression also contains ${others.join(", ")}; symbolic_taylor expands in ${v} only, so replace the other variables with numbers first (symbolic_substitute)`);
+  }
   let result: Expr = { type: "const", value: 0 };
   let factorial = 1;
   for (let n = 0; n <= order; n++) {
@@ -171,6 +270,12 @@ function taylor(req: Extract<Request, { tool: "symbolic_taylor" }>): unknown {
     if (!Number.isFinite(coeff)) {
       throw new Error(
         `the series has a non-finite coefficient at order ${n} (the expression or one of its derivatives is undefined at ${v} = ${center}); try a different center or rewrite the expression`,
+      );
+    }
+    const jump = jumpAcross(term, v, center);
+    if (jump !== undefined) {
+      throw new Error(
+        `the expression is not smooth at ${v} = ${center}: its derivative of order ${n} is ${fmt(jump.left)} just left of the center and ${fmt(jump.right)} just right of it (a kink or jump, as in abs, sign or floor), so there is no Taylor series there; choose another center`,
       );
     }
     if (coeff !== 0) {
