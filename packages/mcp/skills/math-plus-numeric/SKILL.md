@@ -2,28 +2,62 @@
 name: math-plus-numeric
 description: Workflows for the math-plus numeric tools, to solve a linear system, run a short matrix pipeline, and summarise a list of numbers, with guidance on validating results because the tools do not flag singular or mismatched inputs.
 ---
+name: math-plus-numeric
+description: Workflows for the math-plus numeric tools, to solve a linear system, take a determinant, rank, inverse or matrix product, run a short matrix pipeline, and summarise a list of numbers, including how the tools refuse singular or mismatched input.
+---
 
 # Numeric tools in math-plus
 
-Tools: `linalg_solve`, `tensor_pipeline`, `stats_summary`. All work on plain JSON numbers (64-bit floats),
-all inputs are capped at 1,000,000 elements, and nothing is kept between calls. Read the `math-plus-mcp` skill
-first for result format and general gotchas.
+Tools: `linalg_solve`, `linalg_ops`, `tensor_pipeline`, `stats_summary`. All work on plain JSON numbers (64-bit
+floats), all inputs are capped at 1,000,000 elements (`linalg_ops` at 100 x 100), and nothing is kept between
+calls. Read the `math-plus-mcp` skill first for result format and general gotchas. For linear equations written
+as text (`2*x + y = 5`), `symbolic_solve_system` in the symbolic skill is the alternative.
 
 ## linalg_solve
 
-`{a: [[2,1],[4,3]], b: [5,9]}` returns `{x: [3, -1]}`: it solves A·x = b by LU with partial pivoting.
+`{a: [[2,1],[4,3]], b: [5,9]}` returns `{x: [3, -1], residualNorm: 0}`: it solves A·x = b by LU with partial
+pivoting in 64-bit floats (`{a: [[3]], b: [1]}` gives `0.3333333333333333`). `residualNorm` is the 2-norm of
+A·x - b; a value near 0 relative to `b` means `x` satisfies the system.
 
-Validate your input yourself, because the tool does not:
+The tool validates its input and answers with an error, which is the answer, not something to retry around:
 
-- `a` must be square and `b` must have the same length as `a` has rows. A non-square `a` or a wrong-length `b`
-  does not raise an error; it can return a meaningless vector or `null` entries.
-- A singular matrix (for example `[[1,2],[2,4]]`) does not raise an error either, and the returned `x` is not a
-  unique solution.
-- Only rows of equal length are accepted (that one does error).
+| Input | Error |
+|-------|-------|
+| `a` empty | `Error: a must be a non-empty 2-D array` |
+| ragged rows | `Error: a rows must all have the same length` |
+| not square, e.g. 2 x 3 | `Error: a must be square, got 2 x 3` |
+| `b` of the wrong length | `Error: b must have 2 entries (one per row of a), got 3` |
+| singular, e.g. `[[1,2],[2,4]]` | `Error: a is singular or too ill-conditioned (smallest pivot 0.00e+0 is not above 1e-10 times the largest entry); the system has no unique, numerically trustworthy solution` |
 
-Verify after solving: multiply A by `x` yourself, or load each row into `symbolic_evaluate`
-(`expression: "2*x1 + 1*x2"`, `variables: {x1: 3, x2: -1}`) and compare to `b`. A residual that is not near zero
-means the system was singular or badly conditioned.
+The singularity test is relative to the size of the matrix: after scaling so its largest entry is about 1, the
+smallest LU pivot must exceed `1e-10`. So `[[1,0],[0,1e-11]]` is refused, `[[1,0],[0,1e-9]]` is accepted (and
+returns `x = [1, 999999999.9999999]`, the right answer for that matrix), and a well-conditioned matrix of tiny
+entries such as `[[1e-20,0],[0,2e-20]]` is accepted (`x = [1, 0.5]`). Accepting does not certify accuracy: a
+condition number near `1e9` still loses about 9 digits.
+
+When a system is refused, say that it has no unique solution (or is numerically unstable); do not invent one. A
+square matrix of full rank is the only thing it will solve. For an over- or under-determined system, use
+`linalg_ops` `rank` to see why, but there is no least-squares tool here.
+
+## linalg_ops
+
+`{op, a, b?}` with `a` (and `b` for `matmul`) as `number[][]`, each dimension at most 100.
+
+| `op` | Result | Example |
+|------|--------|---------|
+| `det` | `{value}` | `[[1,2],[3,4]]` gives `-2`; `[[1,2],[2,4]]` gives `0` (not an error) |
+| `rank` | `{rank}` | `[[1,2],[2,4]]` gives `1`; `[[1,2,3],[4,5,6]]` gives `2` (rectangular is fine) |
+| `inv` | `{inverse}` | `[[4,7],[2,6]]` gives `[[0.6000000000000001,-0.7000000000000001],[-0.2,0.4]]` |
+| `matmul` | `{shape, result}` | `[[1,2],[3,4]]` times `[[5,6],[7,8]]` gives `[[19,22],[43,50]]`, shape `[2,2]` |
+
+- `det` and `inv` need a square `a` (`Error: a must be square, got 2 x 3`); `inv` refuses singular or
+  ill-conditioned input with the same message and rule as `linalg_solve`; an all-zero matrix gives `... (every entry
+  is zero) ...`. `rank` is a numerical rank (row reduction with a `1e-9` threshold after scaling), so it is scale
+  independent: `[[1e-10,0],[0,1e-10]]` has rank 2.
+- `matmul` needs `b` (`Error: matmul requires b`) and a's column count equal to b's row count (`Error: matmul needs
+  a's column count to equal b's row count, got 2 and 1`). Floating-point results print with their full noise
+  (`0.6000000000000001`); round before quoting.
+- A matrix over 100 in either dimension errors with `... the largest accepted dimension is 100`.
 
 ## tensor_pipeline
 
@@ -41,7 +75,8 @@ Any other name errors with the list of valid ones.
 Example: column sums of the transpose-times-ten of `[[1,2],[3,4]]`:
 `ops: [{op: "transpose"}, {op: "mulScalar", scalar: 10}, {op: "sum", axis: 0}]` gives `{shape: [2], result: [30, 70]}`.
 
-For anything the op list cannot express (matrix products, decompositions), say so; do not try to encode it.
+For a matrix product, use `linalg_ops` `matmul`. For anything the op list cannot express (decompositions, norms),
+say so; do not try to encode it.
 
 ## stats_summary
 
@@ -55,6 +90,9 @@ Choose population or sample std on purpose and say which you reported.
 |---------|-----|
 | `Error: a rows must all have the same length` | pad or fix the ragged matrix |
 | `Error: ... must be a non-empty 2-D array` | send at least one row with at least one number |
+| `Error: a must be square, got R x C` | `linalg_solve`, `det`, `inv` need a square matrix |
+| `Error: b must have N entries (one per row of a), got M` | fix the length of `b` |
+| `Error: a is singular or too ill-conditioned ...` | no unique solution or inverse; report that |
 | `Error: unknown op "..." -- the closed op set is: ...` | pick a listed op |
 | `Error: reshape requires a shape parameter` / `addScalar requires a scalar parameter` | add the missing field |
 | `Error: axis N out of range for ndim M` | after a full reduction the result is a scalar; use a valid axis |

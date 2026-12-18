@@ -1,0 +1,1047 @@
+{
+  "_comment": "Captured from the 0.3.0 server (after review of each entry). The nine original tools' pre-v2 reference is baseline.json; this file pins what 0.3.0 added or deliberately changed: linalg_solve validation and residualNorm, and the seven new tools.",
+  "tools": [
+    {
+      "name": "linalg_ops",
+      "description": "Matrix operations on number[][] (each dimension at most 100). op 'det' -> {value}; 'rank' -> {rank} (numerical rank); 'inv' -> {inverse} (errors if singular or ill-conditioned); 'matmul' (needs b) -> {shape, result}. det, rank and inv need a square a (rank accepts any rectangular a).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "det",
+              "inv",
+              "rank",
+              "matmul"
+            ]
+          },
+          "a": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": [
+          "op",
+          "a"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": false
+    },
+    {
+      "name": "linalg_solve",
+      "description": "Solve the linear system A·x = b exactly (LU with partial pivoting). a: square matrix as number[][]; b: number[]. Returns x as number[].",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "stats_summary",
+      "description": "Descriptive statistics for a list of numbers: count, mean, population/sample std, min, max, median.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "minItems": 1,
+            "maxItems": 1000000,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_differentiate",
+      "description": "Differentiate an expression with respect to a variable (default 'x'). Exact symbolic result as text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_evaluate",
+      "description": "Numerically evaluate an expression with the given variable values, e.g. expression='x^2+y', variables={x:3,y:1} -> 10.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variables": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_expand",
+      "description": "Expand products and small integer powers of sums, e.g. (x+1)^2*(x-1) -> x^3 + x^2 - x - 1. Powers above 8 are left alone; an expansion estimated to exceed 300 terms is refused. Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_factor",
+      "description": "Factor a polynomial in a variable (default 'x'): common numeric factor, common power of the variable, rational roots, and a final quadratic. An irreducible remainder is left as is, and a non-polynomial comes back simplified but unfactored. Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_integrate",
+      "description": "Integrate an expression with respect to a variable (default 'x'). Omit lower/upper for the indefinite integral (symbolic text + LaTeX, no '+C'); provide both for a definite integral (number).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string"
+          },
+          "lower": {
+            "type": "number"
+          },
+          "upper": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": false
+    },
+    {
+      "name": "symbolic_limit",
+      "description": "Limit of an expression as a variable (default 'x') approaches a point: a number, or 'inf' / '-inf'. direction 'left', 'right' or 'both' (default; errors when the two sides visibly disagree, as for abs(x)/x or 1/x at 0). The engine computes limits numerically (L'Hopital on 0/0 forms), so the value is approximate (about 6 digits), and a divergent limit shows as null or a huge number such as 1e6.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "point": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "inf",
+                  "-inf"
+                ]
+              }
+            ]
+          },
+          "direction": {
+            "default": "both",
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "both"
+            ]
+          }
+        },
+        "required": [
+          "expression",
+          "point"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_parse",
+      "description": "Parse a math expression (e.g. 'x^2 + sin(x)*3') and return its normalized text form, LaTeX, and free variables. Use this to validate/normalize before other symbolic tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_simplify",
+      "description": "Simplify a math expression symbolically (exact, not numeric). Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_solve",
+      "description": "Solve an equation for a variable (default 'x'). Accepts 'lhs = rhs' or the zero-equals form (an expression assumed = 0). Polynomial equations up to degree 6. Returns all solutions as text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_solve_system",
+      "description": "Solve a square system of LINEAR equations, one per variable (at most 20). Each equation is 'lhs = rhs' or an expression assumed = 0. Returns {solution: {variable: number}}. Nonlinear, singular and under/over-determined systems are errors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "equations": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "required": [
+          "equations",
+          "variables"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_substitute",
+      "description": "Replace every occurrence of a variable (default 'x') in an expression by another expression, then simplify, e.g. expression='x^2+y', variable='x', replacement='y+1'. Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "replacement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression",
+          "replacement"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "symbolic_taylor",
+      "description": "Taylor polynomial of an expression about a center (default 0) up to an order (default 4, maximum 10), in a variable (default 'x'). Coefficients are decimal numbers, so non-dyadic fractions can appear as decimals. Returns text + LaTeX.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "variable": {
+            "default": "x",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "center": {
+            "default": 0,
+            "type": "number"
+          },
+          "order": {
+            "default": 4,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    },
+    {
+      "name": "tensor_pipeline",
+      "description": "Run a short pipeline of named numeric ops over a matrix (number[][]), NOT arbitrary code. Ops: sum, mean, min, max, abs, exp, log, sqrt, neg, transpose, reshape, addScalar, mulScalar. Each step: {op, axis?, scalar?, shape?}. Returns the resulting value/array plus its shape.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "ops": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string"
+                },
+                "axis": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "scalar": {
+                  "type": "number"
+                },
+                "shape": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "required": [
+                "op"
+              ]
+            }
+          }
+        },
+        "required": [
+          "data",
+          "ops"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "hasOutputSchema": true
+    }
+  ],
+  "results": [
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            2,
+            1
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "b": [
+          5,
+          9
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"x\": [\n    3,\n    -1\n  ],\n  \"residualNorm\": 0\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            3
+          ]
+        ],
+        "b": [
+          1
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"x\": [\n    0.3333333333333333\n  ],\n  \"residualNorm\": 0\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ]
+        ],
+        "b": [
+          1,
+          2
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a must be square, got 2 x 3"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "b": [
+          1,
+          2,
+          3
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: b must have 2 entries (one per row of a), got 3"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [],
+        "b": []
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a must be a non-empty 2-D array"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            4
+          ]
+        ],
+        "b": [
+          1,
+          2
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a is singular or too ill-conditioned (smallest pivot 0.00e+0 is not above 1e-10 times the largest entry); the system has no unique, numerically trustworthy solution"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1e-11
+          ]
+        ],
+        "b": [
+          1,
+          1
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a is singular or too ill-conditioned (smallest pivot 1.00e-11 is not above 1e-10 times the largest entry); the system has no unique, numerically trustworthy solution"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_solve",
+      "arguments": {
+        "a": [
+          [
+            1e-20,
+            0
+          ],
+          [
+            0,
+            2e-20
+          ]
+        ],
+        "b": [
+          1e-20,
+          1e-20
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"x\": [\n    1,\n    0.5\n  ],\n  \"residualNorm\": 0\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_ops",
+      "arguments": {
+        "op": "det",
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"value\": -2\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_ops",
+      "arguments": {
+        "op": "rank",
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            4
+          ]
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"rank\": 1\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_ops",
+      "arguments": {
+        "op": "inv",
+        "a": [
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            4
+          ]
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"inverse\": [\n    [\n      0.5,\n      0\n    ],\n    [\n      0,\n      0.25\n    ]\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linalg_ops",
+      "arguments": {
+        "op": "inv",
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            4
+          ]
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: a is singular or too ill-conditioned (smallest pivot 0.00e+0 is not above 1e-10 times the largest entry); the system has no unique, numerically trustworthy solution"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "linalg_ops",
+      "arguments": {
+        "op": "matmul",
+        "a": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "b": [
+          [
+            5,
+            6
+          ],
+          [
+            7,
+            8
+          ]
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"shape\": [\n    2,\n    2\n  ],\n  \"result\": [\n    [\n      19,\n      22\n    ],\n    [\n      43,\n      50\n    ]\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_limit",
+      "arguments": {
+        "expression": "sin(x)/x",
+        "point": 0
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"value\": 1\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_limit",
+      "arguments": {
+        "expression": "abs(x)/x",
+        "point": 0
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: the one-sided limits differ (left = -1, right = 1), so the two-sided limit does not exist; ask for direction \"left\" or \"right\""
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "symbolic_taylor",
+      "arguments": {
+        "expression": "exp(x)",
+        "order": 4
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"1 + x + x^2/2 + x^3/6 + x^4/24\",\n  \"latex\": \"1 + x + \\\\frac{x^{2}}{2} + \\\\frac{x^{3}}{6} + \\\\frac{x^{4}}{24}\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_taylor",
+      "arguments": {
+        "expression": "atan(x)",
+        "order": 6
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"x - x^3/3 + x^5/5\",\n  \"latex\": \"x - \\\\frac{x^{3}}{3} + \\\\frac{x^{5}}{5}\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_expand",
+      "arguments": {
+        "expression": "(x+1)^2*(x-1)"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"x^3 + x^2 - x - 1\",\n  \"latex\": \"x^{3} + x^{2} - x - 1\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_factor",
+      "arguments": {
+        "expression": "x^3-6*x^2+11*x-6"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"(x - 1)*(x - 2)*(x - 3)\",\n  \"latex\": \"(x - 1) \\\\cdot (x - 2) \\\\cdot (x - 3)\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_substitute",
+      "arguments": {
+        "expression": "x^2+y",
+        "variable": "x",
+        "replacement": "y+1"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"text\": \"(y + 1)^2 + y\",\n  \"latex\": \"(y + 1)^{2} + y\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_solve_system",
+      "arguments": {
+        "equations": [
+          "2*x + y = 5",
+          "x - y = 1"
+        ],
+        "variables": [
+          "x",
+          "y"
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"solution\": {\n    \"x\": 2,\n    \"y\": 1\n  }\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "symbolic_solve_system",
+      "arguments": {
+        "equations": [
+          "x*y-5",
+          "x-y-1"
+        ],
+        "variables": [
+          "x",
+          "y"
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: solveSystem: equation 0 (\"x*y - 5\") is not linear in [x, y]."
+          }
+        ],
+        "isError": true
+      }
+    }
+  ]
+}

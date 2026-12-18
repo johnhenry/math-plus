@@ -38,19 +38,26 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { raw, json };
 }
 
-test("lists the full v1 tool set", async () => {
+test("lists the original nine tools and the seven added in 0.3.0", async () => {
   const client = await connectedClient();
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
+    "linalg_ops",
     "linalg_solve",
     "stats_summary",
     "symbolic_differentiate",
     "symbolic_evaluate",
+    "symbolic_expand",
+    "symbolic_factor",
     "symbolic_integrate",
+    "symbolic_limit",
     "symbolic_parse",
     "symbolic_simplify",
     "symbolic_solve",
+    "symbolic_solve_system",
+    "symbolic_substitute",
+    "symbolic_taylor",
     "tensor_pipeline",
   ]);
   await client.close();
