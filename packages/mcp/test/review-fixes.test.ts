@@ -65,7 +65,7 @@ test("symbolic_taylor names the extra variable instead of reporting a bogus non-
 
 test("symbolic_limit refuses an oscillating expression instead of returning a number from a lucky sample", async () => {
   const client = await connect();
-  for (const [expression, direction] of [["cos(1/x)", "right"], ["sin(1/x)", "left"]] as const) {
+  for (const [expression, direction] of [["cos(1/x)", "right"], ["sin(1/x)", "left"], ["sin(1/x^2)", "right"], ["cos(10/x)", "left"], ["sin(2/x)", "right"]] as const) {
     const r = await call(client, "symbolic_limit", { expression, point: 0, direction });
     assert.equal(r.isError, true, expression);
     assert.match(r.text, /^Error: the expression oscillates as x approaches 0 from the (left|right), so the limit does not exist/);
@@ -98,6 +98,8 @@ test("the limit cross-check leaves correct engine answers alone", async () => {
     ["(sqrt(x+4)-2)/x", 0, "both", 0.25],
     ["x^x", 0, "right", 1],
     ["atan(x)/x", 0, "both", 1],
+    ["sin(300*x)/x", 0, "both", 300], // fast but convergent: wiggles at large offsets, then runs into its limit
+    ["sin(500*x)/x", 0, "right", 500],
   ];
   for (const [expression, point, direction, want] of cases) {
     const r = await call(client, "symbolic_limit", { expression, point, direction });

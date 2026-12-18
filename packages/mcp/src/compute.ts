@@ -194,14 +194,20 @@ function crossCheckLimit(expr: Expr, variable: string, point: number, direction:
     }
     const scale = Math.max(1, ...vals.map(Math.abs));
     let flips = 0;
+    let tailFlips = 0;
     let prev = 0;
     for (let i = 1; i < vals.length; i++) {
       const d = (vals[i] as number) - (vals[i - 1] as number);
       if (Math.abs(d) <= 1e-3 * scale) continue;
-      if (prev !== 0 && Math.sign(d) !== prev) flips++;
+      if (prev !== 0 && Math.sign(d) !== prev) {
+        flips++;
+        if (i >= vals.length - 4) tailFlips++;
+      }
       prev = Math.sign(d);
     }
-    if (flips >= 3) {
+    // A fast but convergent expression (sin(1000*x)/x) wiggles at large offsets and then runs straight into its limit;
+    // only one that is still changing direction at the smallest offsets is treated as oscillating.
+    if (flips >= 3 && tailFlips >= 1) {
       throw new Error(`the expression oscillates as ${variable} approaches ${point} from the ${name}, so the limit does not exist (the numerical answer would have been ${fmt(value)})`);
     }
   }

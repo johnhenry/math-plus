@@ -62,6 +62,8 @@ gives `{value: 2}`. `variable` defaults to `x`; `point` is a number, or `"inf"` 
   coarser for slowly converging cases (`sqrt(x)` from the right at 0 gives `0.001`). The tool refuses an expression that
   oscillates (`cos(1/x)` at 0 from the right) and a value that the expression's own values near the point contradict
   (a high-order 0/0 form such as `(exp(x^2)-1-x^2-x^4/2)/x^6`, whose true limit is 1/6): those are errors, not numbers.
+  The oscillation test also refuses a very fast but convergent expression such as `sin(1000*x)/x` at 0 (it still wiggles at the
+  smallest offsets checked); substitute `u = 1000*x` by hand, or ask for the limit of `sin(u)/u`.
   A one-sided limit approached numerically is slightly off (`direction: "left"` for `(x^2-1)/(x-1)` at 1 gives
   `1.999999`), so round before you quote it.
 - `direction` is `"both"` (default), `"left"` or `"right"`. When the two sides visibly disagree, `"both"` is an
