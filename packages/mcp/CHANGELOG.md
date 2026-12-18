@@ -1,5 +1,23 @@
 # @johnhenry/math-plus-mcp
 
+## 0.3.0
+
+### Minor Changes
+
+- 5bedc15: Seven new tools, a safer `linalg_solve`, and MCP annotations and structured output on every tool.
+
+  **Behaviour change: `linalg_solve` now validates its input.** It used to return meaningless vectors (or `null` entries) for a non-square `a`, a `b` of the wrong length, and singular matrices. It now returns an `isError` result for each: `a` must be non-empty, rectangular and square; `b` must have one entry per row; and `a` is refused as singular or too ill-conditioned when, after scaling by an exact power of two so its largest entry is about 1, the smallest LU pivot is at or below `1e-10` (condition numbers above roughly `1e10`) or the backward error `‖Ax−b‖∞ / (‖A‖∞‖x‖∞ + ‖b‖∞)` exceeds `1e-8`. A matrix that is merely tiny or huge is judged by that relative rule, not an absolute one. Successful results gain a `residualNorm` field (the 2-norm of `Ax−b`); `x` is unchanged for well-posed systems, except that it is now computed in 64-bit floats: the old path went through f32 tensors and rounded every entry to about 7 digits (`[[3]]·x = [1]` gave `0.3333333432674408`, now `0.3333333333333333`). The `ragged rows`, `non-empty` and `element cap` error messages are unchanged.
+
+  **New tools** (so `registerMathTools(server)` and `buildServer()` now register sixteen tools): `symbolic_limit`, `symbolic_taylor`, `symbolic_expand`, `symbolic_factor`, `symbolic_substitute`, `symbolic_solve_system`, `linalg_ops` (`det`, `rank`, `inv`, `matmul`). Hosts that pin the tool list (for example a fixture of names and schemas) will see them appear. `symbolic_taylor` runs its own derivative loop with a per-order size check instead of calling `Symbolic.taylor`: the engine's version has no size check (it exhausts memory around order 7 to 10 for rational or nested expressions) and returns `NaN` coefficients for `atan(x)`, `1/(1+x^2)` and `sin(x)^2*cos(x)`; this one is equal to it wherever it is sound and correct where it is not.
+
+  **Hostile-input guards on the new tools.** Expression length, parsed size, nesting depth, `sum`/`product` iteration ranges, estimated expansion size, estimated substitution size, Taylor derivative size and matrix dimension are checked before any work, and a worker thread with a 5 s / 256 MB limit backs them up on hosts that have one. At most four workers run at once (further calls queue); a worker that cannot start (for example a bundler that dropped `worker.js`) makes that call run inline under the static guards only. `symbolic_limit` no longer returns an engine value that the expression's own values contradict or an oscillating expression's lucky sample (`cos(1/x)` from the right used to answer `0.937`; `(exp(x^2)-1-x^2-x^4/2)/x^6` used to answer `8.9e19`, the true limit being `1/6`): both are errors. `symbolic_taylor` errors at a center where a derivative jumps (`abs(x)` about 0 used to give the polynomial `0`).
+
+  **Three loops bounded in the original tools** (results and messages for every input that finished before are unchanged): `symbolic_evaluate` refuses a `sum`/`product` that would run more than 5,000,000 iterations, definite `symbolic_integrate` more than 20,000, and `linalg_solve` a system over 500 x 500 (a 1000 x 1000 system blocked the server for about 14 s). The other original tools are otherwise unchanged and still have no size checks.
+
+  **Every tool** now carries MCP annotations (`readOnlyHint: true`, `idempotentHint: true`, `destructiveHint: false`, `openWorldHint: false`), returns `structuredContent` next to the unchanged text content, and declares an `outputSchema` where the shape is fixed (all but `symbolic_integrate` and `linalg_ops`). Non-finite numbers stay `null` in both, as before. The server now reports the version from `package.json` instead of `0.0.0`.
+
+  **Dependencies:** `@johnhenry/math-plus-adapter-math` is no longer a dependency (the tools call `MatrixMath` from `@johnhenry/math` directly, in f64); the `@modelcontextprotocol/server` and `zod` peer dependencies are as in 0.2.0. The three bundled skills describe the new tools and drop the "validate before you solve" caveat that no longer applies.
+
 ## 0.2.0
 
 ### Minor Changes
