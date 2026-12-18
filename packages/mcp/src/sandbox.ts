@@ -31,6 +31,11 @@ const waiting: Array<() => void> = [];
 /** Error codes that mean the worker could not start (as opposed to the computation failing inside it). */
 const START_FAILURES = new Set(["MODULE_NOT_FOUND", "ERR_MODULE_NOT_FOUND", "ERR_WORKER_INIT_FAILED", "ERR_WORKER_PATH", "ERR_UNKNOWN_FILE_EXTENSION", "ERR_UNSUPPORTED_DIR_IMPORT", "ERR_INVALID_URL", "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM"]);
 
+/** Bun reports a worker module it cannot load as an error without a `code` (a `BuildMessage`/`ResolveMessage` saying ModuleNotFound). */
+function isBundlerResolveError(e: Error & { code?: string }): boolean {
+  return e.code === undefined && (e.name === "BuildMessage" || e.name === "ResolveMessage" || /ModuleNotFound|Cannot find module/.test(String(e.message)));
+}
+
 async function acquire(): Promise<void> {
   if (active < MAX_WORKERS) {
     active++;
@@ -122,7 +127,7 @@ function runInWorker(wt: WorkerThreads, url: URL, req: Request): Promise<unknown
       finish(() => {
         if (e.code === "ERR_WORKER_OUT_OF_MEMORY") {
           reject(new Error(`computation stopped: it needed more than ${WORKER_MEMORY_MB} MB; simplify the input or lower the order`));
-        } else if (e.code !== undefined && START_FAILURES.has(e.code)) {
+        } else if ((e.code !== undefined && START_FAILURES.has(e.code)) || isBundlerResolveError(e)) {
           resolve(UNAVAILABLE);
         } else {
           reject(new Error("the computation failed unexpectedly; simplify the input or lower the order"));
