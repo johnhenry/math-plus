@@ -58,7 +58,10 @@ check those with `symbolic_evaluate` at sample points.
 gives `{value: 2}`. `variable` defaults to `x`; `point` is a number, or `"inf"` / `"-inf"`
 (`{expression: "(2*x+1)/(x-3)", point: "inf"}` gives `{value: 2}`).
 
-- The engine computes limits numerically (L'Hopital on 0/0 forms): treat the value as accurate to about 6 digits.
+- The engine computes limits numerically (L'Hopital on 0/0 forms): the value is usually good to about 6 digits, but
+  coarser for slowly converging cases (`sqrt(x)` from the right at 0 gives `0.001`). The tool refuses an expression that
+  oscillates (`cos(1/x)` at 0 from the right) and a value that the expression's own values near the point contradict
+  (a high-order 0/0 form such as `(exp(x^2)-1-x^2-x^4/2)/x^6`, whose true limit is 1/6): those are errors, not numbers.
   A one-sided limit approached numerically is slightly off (`direction: "left"` for `(x^2-1)/(x-1)` at 1 gives
   `1.999999`), so round before you quote it.
 - `direction` is `"both"` (default), `"left"` or `"right"`. When the two sides visibly disagree, `"both"` is an
@@ -66,7 +69,8 @@ gives `{value: 2}`. `variable` defaults to `x`; `point` is a number, or `"inf"` 
   and `1/x` at 0 gives left `-10000`, right `10000`. Then ask for each side with `direction`.
 - Divergence shows up as `value: null` (`1/x^2` at 0) or a huge number (`1/x` with `direction: "right"` gives
   `1000000`; `ln(x)` from the right gives `-13.8`, a stand-in for minus infinity). `null` is also what you get when
-  the engine cannot settle a limit, or a variable is missing (`a*x` at 0): never quote `null` as a limit of 0.
+  the engine cannot settle a limit (`x*sin(1/x)` at 0 is really 0, `(1+1/x)^x` at `inf` is really e, and both give `null`), or a
+  variable is missing (`a*x` at 0): `null` means "no finite value found", never quote it as a limit of 0 or as proof of divergence.
 - Check a limit by evaluating near the point: `sin(x)/x` at `x = 0.001` gives `0.99999983`.
 
 ### Taylor polynomial
@@ -80,6 +84,9 @@ gives `{value: 2}`. `variable` defaults to `x`; `point` is a number, or `"inf"` 
 - The engine's derivatives grow fast for rational or nested expressions, so high orders can fail:
   `sin(x)*exp(x)/(1+x)` at order 6 gives `Error: the derivative of order 6 has 17303 nodes (the limit is 10000);
   this expression only supports orders up to 5 here ...`. Ask for the order the message names, or simplify first.
+- A center where the function is not smooth errors instead of returning a polynomial: `abs(x)` about 0 gives
+  `Error: the expression is not smooth at x = 0: its derivative of order 1 is -1 just left of the center and 1 just right of it ...`
+  (`abs(x)` about 1 is fine and gives `x`). Other variables are an error too (`y*x^2` names `y`); substitute numbers first.
 - A center where the function is undefined errors: `ln(x)` about 0 gives `Error: the series has a non-finite
   coefficient at order 0 ...`. Pick another center.
 - Check by evaluating the polynomial and the function at a small `x`: at `x = 0.5`, order 4 for `exp(x)` gives

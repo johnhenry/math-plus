@@ -25,7 +25,7 @@ arithmetic you can do reliably yourself, or for anything outside its closed capa
 | Antiderivative or definite integral | `symbolic_integrate` | Give both `lower` and `upper`, or neither |
 | Solve an equation | `symbolic_solve` | Polynomials of degree 6 or less, real solutions |
 | Plug in numbers | `symbolic_evaluate` | `variables` maps names to numbers |
-| Limit | `symbolic_limit` | Numeric, about 6 digits; `point` is a number or `"inf"`/`"-inf"` |
+| Limit | `symbolic_limit` | Numeric, usually about 6 digits; `point` is a number or `"inf"`/`"-inf"` |
 | Taylor polynomial | `symbolic_taylor` | Order 0 to 10; stops early when derivatives get too large |
 | Expand products and small powers | `symbolic_expand` | Powers above 8 and expansions over about 300 terms are refused |
 | Factor a polynomial | `symbolic_factor` | One variable, numeric coefficients |
@@ -72,11 +72,14 @@ Example: "differentiate x^3 and check at x = 2". Call `symbolic_differentiate` w
 - `linalg_solve` and `linalg_ops` error on a non-square matrix, a wrong-length `b`, and singular or
   ill-conditioned input (smallest LU pivot at or below 1e-10 of the largest entry). That error is the answer:
   report that the system has no unique solution rather than retrying.
-- `symbolic_limit` is numeric. A divergent limit shows as `null` or a huge number such as `1000000`, and a
-  two-sided limit whose sides differ (`abs(x)/x` at 0, `1/x` at 0) is an error naming both sides.
+- `symbolic_limit` is numeric. A divergent limit shows as `null` or a huge number such as `1000000`, but `null` only
+  means "no finite value found" (`x*sin(1/x)` at 0 is really 0 and gives `null`). A two-sided limit whose sides differ
+  (`abs(x)/x` at 0, `1/x` at 0) is an error naming both sides, and so is an oscillating expression (`cos(1/x)`).
+- `symbolic_taylor` errors where the function is not smooth (`abs(x)` about 0) instead of returning a polynomial.
 - Size guards on the newer tools: expressions over 2000 characters, 1000 nodes or nesting depth 300, `sum`/
   `product` ranges over 1000 iterations, and anything still too expensive after 5 seconds are errors, not hangs.
-- The numeric tools cap inputs at 1,000,000 elements and error out beyond that.
+- The numeric tools cap inputs at 1,000,000 elements and error out beyond that; `linalg_solve` also stops at 500 x 500,
+  and `symbolic_evaluate` / definite `symbolic_integrate` refuse a `sum`/`product` that would iterate millions of times.
 
 ## Limits (do not promise more)
 

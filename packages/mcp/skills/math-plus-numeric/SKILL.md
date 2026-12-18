@@ -32,6 +32,11 @@ returns `x = [1, 999999999.9999999]`, the right answer for that matrix), and a w
 entries such as `[[1e-20,0],[0,2e-20]]` is accepted (`x = [1, 0.5]`). Accepting does not certify accuracy: a
 condition number near `1e9` still loses about 9 digits.
 
+A system larger than 500 x 500 is refused up front (`Error: a is 501 x 501; linalg_solve accepts at most 500 x 500`).
+The refusal is about conditioning, not exactness: `[[1,0],[0,1e-11]]` is perfectly solvable by hand, but a matrix
+whose rows or columns differ in size by more than about `1e10` is refused. Rescale it (divide each row by its
+largest entry, and the same entry of `b`) and call again if the problem really is that badly scaled.
+
 When a system is refused, say that it has no unique solution (or is numerically unstable); do not invent one. A
 square matrix of full rank is the only thing it will solve. For an over- or under-determined system, use
 `linalg_ops` `rank` to see why, but there is no least-squares tool here.

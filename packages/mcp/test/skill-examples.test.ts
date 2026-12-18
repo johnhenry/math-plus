@@ -62,6 +62,17 @@ const cases: Case[] = [
   ["symbolic_solve_system", { equations: ["x+y=5"], variables: ["x", "y"] }, "Error: solveSystem: expected 2 equations for 2 variables, got 1."],
   ["symbolic_solve_system", { equations: ["x+a=5", "x-y=1"], variables: ["x", "y"] }, 'Error: solveSystem: equation 0 ("x + a - 5") is not linear in [x, y].'],
   ["symbolic_solve_system", { equations: ["x+y=5", "x-y=1"], variables: ["x", "x"] }, "Error: variables must be distinct"],
+  // added with the review fixes
+  ["linalg_solve", { a: [[1, 1], [1e-12, -1e-12]], b: [2, 0] }, "Error: a is singular or too ill-conditioned"],
+  ["linalg_solve", { a: [[1, 1], [1, -1]], b: [2, 0] }, { x: [1, 1] }],
+  ["symbolic_limit", { expression: "sqrt(x)", point: 0, direction: "right" }, { value: 0.001 }],
+  ["symbolic_limit", { expression: "x*sin(1/x)", point: 0 }, { value: null }],
+  ["symbolic_limit", { expression: "(1+1/x)^x", point: "inf" }, { value: null }],
+  ["symbolic_limit", { expression: "cos(1/x)", point: 0, direction: "right" }, "Error: the expression oscillates as x approaches 0 from the right"],
+  ["symbolic_limit", { expression: "(exp(x^2)-1-x^2-x^4/2)/x^6", point: 0, direction: "right" }, "Error: the numerical limit ("],
+  ["symbolic_taylor", { expression: "abs(x)", center: 0, order: 2 }, "Error: the expression is not smooth at x = 0: its derivative of order 1 is -1 just left of the center and 1 just right of it"],
+  ["symbolic_taylor", { expression: "abs(x)", center: 1, order: 2 }, { text: "x" }],
+  ["symbolic_taylor", { expression: "y*x^2", order: 2 }, "Error: the expression also contains y"],
   // pre-existing claims the skills still make
   ["symbolic_evaluate", { expression: "x+y", variables: { x: 1 } }, { value: null }],
   ["symbolic_simplify", { expression: "(x+1)^2" }, { text: "(x + 1)^2" }],

@@ -36,13 +36,13 @@ extension (protocol 2026-07-28); other clients just see the tools.
 | `symbolic_integrate` | Indefinite (symbolic) or definite (numeric, with `lower`/`upper`) |
 | `symbolic_solve` | Solve `lhs = rhs` or zero-equals form for a variable (polynomials ≤ degree 6) |
 | `symbolic_evaluate` | Numeric evaluation with variable bindings |
-| `symbolic_limit` | Limit at a point or at `inf`/`-inf`, one- or two-sided (numeric, ~6 digits; errors when the two sides visibly disagree) |
-| `symbolic_taylor` | Taylor polynomial about a center, order 0 to 10 (stops early, with a clear error, when derivatives grow too large) |
+| `symbolic_limit` | Limit at a point or at `inf`/`-inf`, one- or two-sided (numeric, usually ~6 digits; errors when the two sides disagree, when the expression oscillates, or when the numeric answer contradicts the expression's own values near the point) |
+| `symbolic_taylor` | Taylor polynomial about a center, order 0 to 10 (errors, rather than guessing, when derivatives grow too large, when the center is a kink such as `abs(x)` at 0, or when other variables are present) |
 | `symbolic_expand` | Expand products and small integer powers of sums |
 | `symbolic_factor` | Factor a polynomial (common factor, rational roots, final quadratic) |
 | `symbolic_substitute` | Replace a variable by an expression, then simplify |
 | `symbolic_solve_system` | Solve a square system of linear equations |
-| `linalg_solve` | Solve A·x = b (LU with partial pivoting); refuses non-square, singular and ill-conditioned input; returns `residualNorm` |
+| `linalg_solve` | Solve A·x = b (LU with partial pivoting, at most 500 x 500); refuses non-square, singular and ill-conditioned input; returns `residualNorm` |
 | `linalg_ops` | `det`, `rank`, `inv`, `matmul` on matrices up to 100 x 100 |
 | `tensor_pipeline` | Chain of ops from a **closed** op table over a matrix — not code execution |
 | `stats_summary` | count/mean/std/min/max/median for a list of numbers |
@@ -88,8 +88,15 @@ numbers above roughly `1e10`. `linalg_solve` additionally checks the backward er
   nodes, Taylor derivatives larger than 10000 nodes, matrices above 100 x 100. Whatever those cannot predict is
   stopped by a worker thread with a 5 s / 256 MB limit when the host has `node:worker_threads` (Node always; not a
   browser bundle, where only the static checks apply). The worker is created per call and discarded.
-  The nine original tools keep their original behaviour and have only the element cap; in particular
-  `symbolic_evaluate` will still iterate an enormous `sum(...)` range.
+  At most 4 workers run at once (up to 64 more calls wait, then calls are refused as busy); if a worker cannot start
+  at all (for example the package was bundled without its `worker.js`) that call runs inline, with the static checks only.
+  The nine original tools keep their original behaviour, results and messages for every input they accepted before,
+  with three exceptions that bound a loop run on the main thread: `symbolic_evaluate` refuses a `sum`/`product`
+  that would run more than 5,000,000 iterations (it used to run for as long as asked: 1e8 took 12 s), definite
+  `symbolic_integrate` more than 20,000 (the engine evaluates the integrand about 1,500 times), and `linalg_solve`
+  a system over 500 x 500 (1000 x 1000 blocked the server for about 14 s). Other original-tool inputs are not
+  size-checked and can still be slow: for example a power tower such as `x^x^x^...` of a few hundred terms
+  keeps `symbolic_differentiate`, `symbolic_integrate` and `symbolic_solve` busy for minutes.
 - Tool failures return MCP `isError` results with the underlying message —
   never protocol-level exceptions.
 
@@ -128,7 +135,7 @@ and text results are unchanged except where the 0.3.0 changelog says otherwise (
 
 - No matrix arguments *between* `tensor_pipeline` steps; use `linalg_ops` `matmul` for a product.
 - No ODE solving or step-by-step derivations, though @johnhenry/math supports them.
-- `symbolic_limit` is numeric (about 6 digits), not a symbolic limit; `symbolic_taylor` coefficients are decimal
+- `symbolic_limit` is numeric (usually about 6 digits; slowly converging cases such as `sqrt(x)` at 0 are coarser, and `null` means "no finite value found", not proof of divergence: `x*sin(1/x)` at 0 and `(1+1/x)^x` at `inf` give `null`), not a symbolic limit; `symbolic_taylor` coefficients are decimal
   numbers; `symbolic_factor` handles univariate polynomials with numeric coefficients only; `symbolic_solve_system`
   handles linear systems only.
 - No HTTP/SSE transport — stdio only.
