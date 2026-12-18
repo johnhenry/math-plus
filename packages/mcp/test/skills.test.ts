@@ -66,6 +66,19 @@ function normalizeProp(v: any): unknown {
   return rest;
 }
 
+test("every SKILL.md has exactly one frontmatter block (a stale second block once shipped a wrong description)", () => {
+  for (const n of EXPECTED_SKILLS) {
+    const lines = readFileSync(join(skillsDir, n, "SKILL.md"), "utf8").split("\n");
+    assert.equal(lines[0], "---", `${n}: starts with frontmatter`);
+    const close = lines.indexOf("---", 1);
+    assert.ok(close > 0, `${n}: frontmatter is closed`);
+    assert.deepEqual(lines.slice(1, close).map((l) => l.split(":")[0]), ["name", "description"], `${n}: frontmatter keys`);
+    const body = lines.slice(close + 1);
+    assert.equal(body.filter((l) => l === "---").length, 0, `${n}: no stray --- in the body`);
+    assert.equal(body.filter((l) => /^(name|description):/.test(l)).length, 0, `${n}: no stray name:/description: lines in the body`);
+  }
+});
+
 for (const modern of [false, true]) {
   const label = modern ? "2026-07-28 client" : "2025-era client";
 

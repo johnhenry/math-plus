@@ -1,8 +1,5 @@
 ---
 name: math-plus-numeric
-description: Workflows for the math-plus numeric tools, to solve a linear system, run a short matrix pipeline, and summarise a list of numbers, with guidance on validating results because the tools do not flag singular or mismatched inputs.
----
-name: math-plus-numeric
 description: Workflows for the math-plus numeric tools, to solve a linear system, take a determinant, rank, inverse or matrix product, run a short matrix pipeline, and summarise a list of numbers, including how the tools refuse singular or mismatched input.
 ---
 
