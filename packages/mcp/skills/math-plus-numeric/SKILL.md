@@ -33,9 +33,11 @@ entries such as `[[1e-20,0],[0,2e-20]]` is accepted (`x = [1, 0.5]`). Accepting 
 condition number near `1e9` still loses about 9 digits.
 
 A system larger than 500 x 500 is refused up front (`Error: a is 501 x 501; linalg_solve accepts at most 500 x 500`).
-The refusal is about conditioning, not exactness: `[[1,0],[0,1e-11]]` is perfectly solvable by hand, but a matrix
-whose rows or columns differ in size by more than about `1e10` is refused. Rescale it (divide each row by its
-largest entry, and the same entry of `b`) and call again if the problem really is that badly scaled.
+The refusal is about conditioning of the matrix as given, not about whether a solution exists: `[[1,0],[0,1e-11]]` is
+solvable by hand, and so is `[[1,1],[1e-12,-1e-12]]` (the second row only has a different scale), but both are refused.
+When the cause is one equation written in much smaller units than the others, divide that row and its entry of `b` by
+the row's largest entry and call again (`[[1,1],[1,-1]]` with `b = [2, 0]` gives `x = [1, 1]`). Badly scaled
+columns (an unknown measured in very different units) need a change of units for that unknown instead.
 
 When a system is refused, say that it has no unique solution (or is numerically unstable); do not invent one. A
 square matrix of full rank is the only thing it will solve. For an over- or under-determined system, use
