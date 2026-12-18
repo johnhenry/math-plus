@@ -19,6 +19,7 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { buildServer, createServer, skillsDir as maybeSkillsDir } from "../src/server.ts";
 import { calls } from "./fixtures/calls.ts";
+import { assertMatchesBaseline } from "./fixtures/compare.ts";
 
 const baseline = JSON.parse(readFileSync(new URL("./fixtures/baseline.json", import.meta.url), "utf8")) as {
   tools: Array<{ name: string; description?: string; inputSchema: any }>;
@@ -65,14 +66,27 @@ function normalizeProp(v: any): unknown {
   return rest;
 }
 
+test("every SKILL.md has exactly one frontmatter block (a stale second block once shipped a wrong description)", () => {
+  for (const n of EXPECTED_SKILLS) {
+    const lines = readFileSync(join(skillsDir, n, "SKILL.md"), "utf8").split("\n");
+    assert.equal(lines[0], "---", `${n}: starts with frontmatter`);
+    const close = lines.indexOf("---", 1);
+    assert.ok(close > 0, `${n}: frontmatter is closed`);
+    assert.deepEqual(lines.slice(1, close).map((l) => l.split(":")[0]), ["name", "description"], `${n}: frontmatter keys`);
+    const body = lines.slice(close + 1);
+    assert.equal(body.filter((l) => l === "---").length, 0, `${n}: no stray --- in the body`);
+    assert.equal(body.filter((l) => /^(name|description):/.test(l)).length, 0, `${n}: no stray name:/description: lines in the body`);
+  }
+});
+
 for (const modern of [false, true]) {
   const label = modern ? "2026-07-28 client" : "2025-era client";
 
-  test(`tools/list matches the pre-v2 baseline (${label})`, async () => {
+  test(`tools/list matches the pre-v2 baseline for the original nine tools (${label})`, async () => {
     const client = await connect(await createServer(), modern);
     const { tools } = await client.listTools();
-    const sorted = [...tools].sort((a, b) => a.name.localeCompare(b.name));
-    assert.deepEqual(sorted.map((t) => t.name), baseline.tools.map((t) => t.name));
+    const sorted = [...tools].sort((a, b) => a.name.localeCompare(b.name)).filter((t) => baseline.tools.some((x) => x.name === t.name));
+    assert.deepEqual(sorted.map((t) => t.name), baseline.tools.map((t) => t.name)); // the original nine are all still served
     for (const [i, t] of sorted.entries()) {
       const b = baseline.tools[i]!;
       assert.equal(t.description, b.description, `${t.name} description`);
@@ -92,7 +106,7 @@ for (const modern of [false, true]) {
         // Argument-validation wording belongs to the SDK; only the failure itself is part of the contract.
         assert.equal(r.isError, true, label2);
       } else {
-        assert.deepEqual(r.content, b.result.content, label2);
+        assertMatchesBaseline(b.name, r.content, b.result.content, Boolean(b.result.isError), label2);
       }
     }
     await client.close();
@@ -182,7 +196,7 @@ for (const modern of [false, true]) {
 test("plain buildServer() keeps the old synchronous shape: tools only, no skills capability", async () => {
   const client = await connect(buildServer(), false);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 16);
   assert.equal(new SkillsClient(client).supported, false);
   await client.close();
 });
