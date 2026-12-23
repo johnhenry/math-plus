@@ -32,8 +32,8 @@ bun add @johnhenry/math-plus-tensor-mlx @johnhenry/math-plus-tensor-core
 deno add npm:@johnhenry/math-plus-tensor-mlx npm:@johnhenry/math-plus-tensor-core
 ```
 
-The package is configured for JSR (`jsr.json`), but it is not published on
-jsr.io yet; under Deno, use the `npm:` specifiers above.
+The package is also published on jsr.io; the examples here use the `npm:`
+specifiers above.
 
 - **Requires macOS on Apple Silicon (darwin/arm64).** On darwin/arm64, npm
   also installs the optional dependency `@johnhenry/backend-mlx-darwin-arm64`

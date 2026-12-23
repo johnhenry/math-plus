@@ -284,3 +284,22 @@ test("addSelfTypes: inserts the directive once (after a #! line), shifts the sou
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ranges on @johnhenry/math and @johnhenry/iteration also accept the current minor", () => {
+  // A caret range on 0.0.x matches that one version only, so it alone installs a second, stale copy beside the
+  // consumer's. The older alternative stays: it is the only one whose engines.node covers this repo's floor.
+  const current: Record<string, string> = { "@johnhenry/math": "^0.4.0", "@johnhenry/iteration": "^0.3.0" };
+  const stale: string[] = [];
+  for (const { dir } of discoverWorkspacePackages()) {
+    const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    for (const field of ["dependencies", "devDependencies", "peerDependencies"]) {
+      for (const [name, alternative] of Object.entries(current)) {
+        const range = pkg[field]?.[name];
+        if (range !== undefined && !range.split("||").some((r) => r.trim() === alternative)) {
+          stale.push(`${dir} ${field} ${name}: ${range}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(stale, []);
+});

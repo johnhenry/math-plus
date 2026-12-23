@@ -6,7 +6,7 @@
   "imports": {
     "@modelcontextprotocol/server": "npm:@modelcontextprotocol/server@^2.5.0",
     "zod": "npm:zod@^4.2.0",
-    "@johnhenry/math": "jsr:@johnhenry/math@^0.0.1",
+    "@johnhenry/math": "jsr:@johnhenry/math@^0.4.0",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.1.2"
   },
   "publish": {

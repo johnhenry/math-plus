@@ -23,7 +23,7 @@
     "test:bun": "bun test ./test/"
   },
   "dependencies": {
-    "@johnhenry/math": "^0.0.1",
+    "@johnhenry/math": "^0.0.1 || ^0.4.0",
     "@johnhenry/math-plus-tensor-core": "^0.2.1"
   },
   "repository": {

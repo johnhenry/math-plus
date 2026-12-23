@@ -482,7 +482,12 @@ export class Tensor {
     return new Tensor(data, [length], [1], dtype, 0);
   }
 
+  /** A 1-D tensor from a FLAT array of numbers; `.reshape()` the result for more dimensions. */
   static from(values: readonly number[], options: TensorOptions = {}): Tensor {
+    // Nested input would otherwise be coerced element by element (mostly to NaN) with no error.
+    if (Array.isArray(values) && values.some((v: unknown) => Array.isArray(v) || ArrayBuffer.isView(v))) {
+      throw new TypeError("Tensor.from takes a flat array of numbers; pass values.flat() and then .reshape([...])");
+    }
     const dtype = options.dtype ?? "f32";
     const data = allocate(dtype, values.length);
     if (isBigIntDType(dtype)) {

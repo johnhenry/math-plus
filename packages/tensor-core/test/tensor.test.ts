@@ -938,3 +938,11 @@ test("log rejects bigint dtypes", () => {
   const t = Tensor.from([4, 9], { dtype: "i64" });
   assert.throws(() => t.log(), TypeError);
 });
+
+test("Tensor.from rejects nested arrays instead of filling the tensor with NaN", () => {
+  const from = Tensor.from as (values: unknown) => Tensor;
+  for (const nested of [[[1, 2], [3, 4]], [[1], [2]], [1, [2, 3]], [new Float64Array([1, 2])]]) {
+    assert.throws(() => from(nested), { name: "TypeError", message: /flat.*reshape/s });
+  }
+  assert.deepEqual(from(new Float64Array([1, 2])).toArray(), [1, 2]);
+});
