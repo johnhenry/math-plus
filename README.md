@@ -160,6 +160,23 @@ npm run build        # build:wasm first (rustup target add wasm32-unknown-unknow
 npm test             # manifest-drift guard + every workspace's tests
 ```
 
+### Requirements
+
+`npm install` does not provide any of these.
+
+| Need | Required? | Used by | When missing |
+|------|-----------|---------|--------------|
+| Node 24 or later, and npm | required | everything (`engines.node`; CI tests on Node 24) | — |
+| Rust (`cargo`) with the `wasm32-unknown-unknown` target | required | `npm run build` runs `build:wasm` first: two `cargo build --release --target wasm32-unknown-unknown` runs that write the kernels to `packages/tensor-wasm/wasm/`, which is not committed. `npm test` compiles the TypeScript but does not run `build:wasm`, so run `npm run build` first. No Rust version is pinned, and `wasm-pack`, `wasm-bindgen` and `wasm-opt` are not used | `npm run build` stops at the first `cargo` command, and tests that load the kernels fail because the `.wasm` files are not there |
+| `lld` | installed by CI | CI installs it beside the wasm target (`apt-get install -y lld`) | — |
+| Python 3 with `numpy`, `pyarrow`, `pandas`, `ml_dtypes`, `safetensors`, `scipy` and `torch` | optional | the differential and round-trip tests. Found as `$MATH_PLUS_ORACLE_PYTHON`, else `python3` on `PATH`. CI uses Python 3.12 | those tests skip; they never fail |
+| Bun | optional | `npm run test:bun` only. CI pins 1.2.17 | `npm run test:bun` fails; `npm test` is unaffected |
+| A WebGPU adapter | optional | `tensor-webgpu`'s tests: Dawn in-process, else headless Chrome (`$MATH_PLUS_CHROME_PATH`). CI installs software Vulkan (`mesa-vulkan-drivers libvulkan1`) for Dawn | those tests skip |
+
+`cargo test --workspace` runs the Rust unit tests. `pytest packages/interop-python/tests/` needs `pip install pytest -e packages/interop-python`. `tensor-mlx`'s MLX tests run only on Apple Silicon macOS.
+
+On NixOS the nixpkgs attributes are `rustup lld bun`, and Python comes from `python3.withPackages` because pip wheels do not load there: see [docs/TESTING.md](./docs/TESTING.md#on-nixos-trycooy).
+
 Differential tests skip (never fail) without their oracles — NumPy/SciPy via `MATH_PLUS_ORACLE_PYTHON`, headless Chrome via `MATH_PLUS_CHROME_PATH`; CI verifies the oracles are importable so a green run can't be a silently-skipped one. The WASM SIMD benchmark is deliberately **not** in `npm test` (mixed CI runner fleets make wall-clock thresholds meaningless — `npm run test:bench -w @johnhenry/math-plus-tensor-wasm` on known hardware instead).
 
 ## Family
