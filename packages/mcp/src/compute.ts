@@ -297,7 +297,9 @@ function taylor(req: Extract<Request, { tool: "symbolic_taylor" }>): unknown {
       );
     }
   }
-  return exprOut(Symbolic.simplify(result));
+  // `substitute` of the variable for itself is the term-by-term simplification `Symbolic.taylor` ends with. From
+  // math 0.4.0, `Symbolic.simplify` also expands polynomials, which would undo the form (x - center)^n.
+  return exprOut(Symbolic.substitute(result, v, { type: "var", name: v }));
 }
 
 function ops(req: Extract<Request, { tool: "linalg_ops" }>): unknown {

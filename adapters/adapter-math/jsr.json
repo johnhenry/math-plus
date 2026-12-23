@@ -7,7 +7,7 @@
     "./test-utils": "./src/test-utils.ts"
   },
   "imports": {
-    "@johnhenry/math": "jsr:@johnhenry/math@^0.0.1",
+    "@johnhenry/math": "jsr:@johnhenry/math@^0.4.0",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.1.2",
     "@johnhenry/math-plus-tensor-compile": "jsr:@johnhenry/math-plus-tensor-compile@^0.1.1",
     "@johnhenry/math-plus-frame-arrow": "jsr:@johnhenry/math-plus-frame-arrow@^0.0.3"

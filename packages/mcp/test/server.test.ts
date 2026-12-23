@@ -187,3 +187,13 @@ test("stats_summary computes hand-checked descriptive statistics", async () => {
   assert.equal(json.median, 4.5);
   await client.close();
 });
+
+test("symbolic_simplify cancels a common factor (needs @johnhenry/math >= 0.4.0)", async () => {
+  const client = await connectedClient();
+  const res = (await client.callTool({ name: "symbolic_simplify", arguments: { expression: "(x^2-1)/(x-1)" } })) as {
+    content: Array<{ text: string }>;
+  };
+  assert.match(res.content[0]!.text, /x \+ 1/);
+  assert.doesNotMatch(res.content[0]!.text, /\/ \(x - 1\)/);
+  await client.close();
+});

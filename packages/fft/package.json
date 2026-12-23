@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@johnhenry/math-plus-adapter-math": "^0.0.5",
-    "@johnhenry/math": "^0.0.1"
+    "@johnhenry/math": "^0.0.1 || ^0.4.0"
   },
   "repository": {
     "type": "git",

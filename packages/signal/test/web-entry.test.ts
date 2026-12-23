@@ -30,7 +30,7 @@ test("./web exports rfft, welch, periodogram, csd, coherence, spectrogram, stft,
 // imports resolved through node_modules) and check none is a Node built-in.
 function importsOf(src: string): string[] {
   const out: string[] = [];
-  const re = /(?:^|[\n;])\s*(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+  const re = /(?:^|[\n;])\s*(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|(?:^|[\n;])\s*import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
   for (let m = re.exec(src); m; m = re.exec(src)) out.push((m[1] ?? m[2] ?? m[3]) as string);
   return out;
 }
