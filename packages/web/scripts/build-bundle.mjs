@@ -50,9 +50,15 @@ function thirdPartyOf(metafile) {
   return found;
 }
 
-function licenseText(dir) {
-  const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
-  return file ? readFileSync(join(dir, file), "utf8").trim() : null;
+// LICENSE, LICENCE.md, COPYING, UNLICENSE, and the prefixed or suffixed spellings: MIT-LICENSE.txt, LICENSE-MIT, LICENSE.APACHE (#190).
+const LICENCE_FILE = /^(?:(?:[a-z0-9.+]+[-_])?(?:un)?licen[cs]e|copying)(?:[-_.][a-z0-9.+_-]+)?$/i;
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|json|map)$/i;
+
+/** The text of the licence file(s) at the top of a package directory (each one, in name order), or null when it ships none. */
+export function licenseText(dir) {
+  const files = readdirSync(dir).filter((f) => LICENCE_FILE.test(f) && !CODE_FILE.test(f)).sort();
+  if (files.length === 0) return null;
+  return files.map((f) => readFileSync(join(dir, f), "utf8").trim()).join("\n\n");
 }
 
 export async function buildBundles() {

@@ -4,8 +4,9 @@ import { makeTest } from "../../../test/harness.ts";
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -176,4 +177,32 @@ test("licences: every third-party package inside a bundle is listed in sizes.jso
   }
   assert.ok(sizes.entries["adapter-math"]?.thirdParty.some((p) => p.startsWith("@johnhenry/math@")), "adapter-math carries @johnhenry/math");
   assert.match(text, /Apache License/, "apache-arrow's licence text");
+});
+
+// #190: @johnhenry/iteration names its licence file MIT-LICENSE.txt; the generator only looked for LICENSE* / COPYING*.
+test("licences: a licence file named MIT-LICENSE.txt (or LICENSE-MIT, UNLICENSE) is found, and iteration's text is in LICENSES.txt", async () => {
+  const { licenseText } = (await import(pathToFileURL(join(root, "scripts", "build-bundle.mjs")).href)) as {
+    licenseText: (dir: string) => string | null;
+  };
+  const dir = mkdtempSync(join(tmpdir(), "math-plus-web-licence-"));
+  try {
+    const only = (name: string) => {
+      for (const f of readdirSync(dir)) rmSync(join(dir, f));
+      writeFileSync(join(dir, "package.json"), "{}");
+      writeFileSync(join(dir, "index.js"), "");
+      writeFileSync(join(dir, name), `text of ${name}\n`);
+      return licenseText(dir);
+    };
+    for (const name of ["LICENSE", "LICENCE.md", "license.txt", "COPYING", "MIT-LICENSE.txt", "LICENSE-MIT", "LICENSE.MIT", "UNLICENSE", "mit_licence.md"]) {
+      assert.equal(only(name), `text of ${name}`, name);
+    }
+    for (const name of ["licenses.js", "license-checker.js", "relicense.md", "README.md"]) assert.equal(only(name), null, name);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const text = readFileSync(join(bundleDir, "LICENSES.txt"), "utf8");
+  const section = text.split(/\n\n(?=== )/).find((s) => s.startsWith("== @johnhenry/iteration@"));
+  assert.ok(section, "LICENSES.txt has no @johnhenry/iteration section");
+  assert.match(section as string, /Permission is hereby granted/, "iteration's MIT notice");
+  assert.doesNotMatch(section as string, /ships no licence file/);
 });
