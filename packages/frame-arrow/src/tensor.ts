@@ -15,8 +15,8 @@
  *
  * Arrow dtype -> Tensor dtype mapping (documented, not spec'd verbatim by
  * issue #19): every frame-arrow numeric dtype has a direct 1:1 tensor-core
- * counterpart (bool/i8/i16/i32/u8/u16/u32/i64/f32/f64). utf8, dictionary,
- * timestamp, list, and struct have no Tensor equivalent and throw a clear
+ * counterpart (bool/i8/i16/i32/u8/u16/u32/i64/u64/f32/f64). utf8, dictionary,
+ * timestamp, date32, list, and struct have no Tensor equivalent and throw a clear
  * error naming the offending column and its dtype, rather than silently
  * coercing (e.g. stringifying, or truncating a timestamp to a number).
  */
@@ -62,6 +62,8 @@ function mapDType(dtype: DType, columnName: string): TensorDType {
       return "u32";
     case "int64":
       return "i64";
+    case "uint64":
+      return "u64";
     case "float32":
       return "f32";
     case "float64":
@@ -69,7 +71,7 @@ function mapDType(dtype: DType, columnName: string): TensorDType {
     default:
       throw new Error(
         `toTensor(): column "${columnName}" has dtype "${dtype}", which Tensor cannot represent ` +
-          `(utf8/dictionary/timestamp/list/struct have no Tensor equivalent)`,
+          `(utf8/dictionary/timestamp/date32/list/struct have no Tensor equivalent)`,
       );
   }
 }

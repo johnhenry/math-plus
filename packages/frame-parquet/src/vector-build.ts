@@ -12,13 +12,27 @@
  *   edge #2); built via `makeData` + `BigInt64Array` directly. hyparquet
  *   already hands back exact BigInt epoch values for timestamp columns (see
  *   read.ts), so no precision is lost feeding them straight into this path.
+ * - DATE columns arrive as day counts and are built from an `Int32Array`,
+ *   because Arrow's date builder expects milliseconds. A list or struct that
+ *   holds a DATE or nanosecond timestamp is assembled from children built the
+ *   same way.
  */
-import { DataType, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
+import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
+
+/** The item/field types whose Arrow builder would misread the stored value. */
+const needsRawBuild = (type: DataType): boolean =>
+  DataType.isDate(type) || (DataType.isTimestamp(type) && type.unit === 3); /* NANOSECOND */
 
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
   if (DataType.isTimestamp(type)) {
     return buildTimestampVector(values as readonly (bigint | null | undefined)[], type);
   }
+  if (DataType.isDate(type)) {
+    const data = Int32Array.from(values as readonly (number | null | undefined)[], (v) => v ?? 0);
+    return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
+  }
+  if (DataType.isList(type) && needsRawBuild((type.children[0] as Field).type)) return buildListVector(values, type);
+  if (DataType.isStruct(type) && type.children.some((f: Field) => needsRawBuild(f.type))) return buildStructVector(values, type);
   return vectorFromArray(values as never[], type as never);
 }
 
@@ -37,4 +51,37 @@ function buildTimestampVector(values: readonly (bigint | null | undefined)[], ty
     }
   }
   return new Vector([makeData({ type, length: n, nullCount, nullBitmap, data })]);
+}
+
+/** Validity bitmap for `values`; a set bit means valid, per the Arrow convention. */
+function validity(values: readonly unknown[]): { nullBitmap: Uint8Array; nullCount: number } {
+  const nullBitmap = new Uint8Array(Math.max(1, Math.ceil(values.length / 8)));
+  let nullCount = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] === null || values[i] === undefined) nullCount++;
+    else nullBitmap[i >> 3] = (nullBitmap[i >> 3] as number) | (1 << (i & 7));
+  }
+  return { nullBitmap, nullCount };
+}
+
+function buildListVector(values: readonly unknown[], type: DataType): Vector {
+  const items: unknown[] = [];
+  const valueOffsets = new Int32Array(values.length + 1);
+  values.forEach((v, i) => {
+    if (v !== null && v !== undefined) for (const item of v as Iterable<unknown>) items.push(item);
+    valueOffsets[i + 1] = items.length;
+  });
+  const child = buildVector(items, (type.children[0] as Field).type).data[0];
+  return new Vector([makeData({ type, length: values.length, ...validity(values), valueOffsets, child } as never)]);
+}
+
+function buildStructVector(values: readonly unknown[], type: DataType): Vector {
+  const children = (type.children as Field[]).map(
+    (f) =>
+      buildVector(
+        values.map((v) => (v as Record<string, unknown> | null | undefined)?.[f.name] ?? null),
+        f.type,
+      ).data[0],
+  );
+  return new Vector([makeData({ type, length: values.length, ...validity(values), children } as never)]);
 }

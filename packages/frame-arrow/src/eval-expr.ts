@@ -13,12 +13,18 @@
  * `fn.month()` all just work on `number`) without threading timestamp-unit
  * metadata through every expression node.
  *
+ * date32 columns are read as their stored day count (days since 1970-01-01),
+ * the same number every accessor returns, so `col("d").gte(19783)` compares
+ * days. Days and timestamp milliseconds are different units: comparing a
+ * date32 column with a timestamp column is not converted for you. `fn.month()`
+ * accepts either.
+ *
  * List/struct columns are NOT specially flattened here (unlike access.ts) —
  * they're only ever meaningful as passthrough columns (`select`), which
  * never routes through this module. Comparing/computing on a list/struct
  * column through an Expr is not a supported v1 operation.
  */
-import type { Table, Vector } from "apache-arrow";
+import { DataType, type Table, type Vector } from "apache-arrow";
 // The canonical double-precision erf (issue #122) — the same function
 // tensor-core's Tensor.erf() and tensor-compile's IR evaluator use. It lives
 // in the zero-dependency @johnhenry/math-plus-special precisely so this
@@ -41,6 +47,8 @@ import {
   type LogicalOp,
   type ScalarMathFuncName,
 } from "./expr.ts";
+import { exprValueAt } from "./access.ts";
+import { inferExprType } from "./schema-infer.ts";
 
 /** Value-only formulas for every {@link ScalarMathFuncName} — matches `tensor-compile`'s
  * `unaryValueAndDeriv` value branch (packages/tensor-compile/src/ir.ts) so a computed column's
@@ -95,7 +103,7 @@ function evalColumn(table: Table, name: string): unknown[] {
     throw new Error(`no such column "${name}" (available: ${(table.schema.names as string[]).join(", ")})`);
   }
   const out: unknown[] = new Array(vector.length);
-  for (let i = 0; i < vector.length; i++) out[i] = vector.get(i);
+  for (let i = 0; i < vector.length; i++) out[i] = exprValueAt(vector, i);
   return out;
 }
 
@@ -202,7 +210,8 @@ export function evalRowwise(expr: Expr, table: Table): unknown[] {
   if (expr instanceof ScalarFnExpr) {
     const inner = evalRowwise(expr.inner, table);
     if (expr.op === "month") {
-      return (inner as (number | null)[]).map((ms) => (ms === null ? null : new Date(ms).getUTCMonth() + 1));
+      const msPerUnit = DataType.isDate(inferExprType(expr.inner, table.schema)) ? 86_400_000 : 1;
+      return (inner as (number | null)[]).map((v) => (v === null ? null : new Date(v * msPerUnit).getUTCMonth() + 1));
     }
     const mathFn = SCALAR_MATH_FN[expr.op as ScalarMathFuncName];
     if (!mathFn) {

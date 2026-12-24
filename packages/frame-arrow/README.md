@@ -63,9 +63,29 @@ grouped.toRows(); // materializes here
 - **Safety:** unsupported Arrow types throw `UnsupportedTypeError` at
   inspection time; `stringifyRows`/`bigintSafeReplacer` for JSON with int64s.
 
+## Column types
+
+`bool`, `int8`…`int32`, `uint8`…`uint32`, `int64`, `uint64`, `float32`,
+`float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
+`timestamp_ns`, `date32`, and one level of `list` or `struct` of those.
+
+| Column | A cell reads as | In `toCSV()` |
+|---|---|---|
+| `date32` | the stored day count: a `number` of days since 1970-01-01 | `2024-03-01` |
+| `timestamp_ms`/`_us`/`_ns` | the stored epoch value in that unit, a `bigint` | ISO 8601, `Z` |
+| `int64`, `uint64` | `bigint` | decimal |
+
+`series.toDates()` turns a timestamp or `date32` column into `Date`s (for a
+date, UTC midnight). To build a day count from a `Date`, use
+`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal and
+deeper nesting still throw `UnsupportedTypeError`.
+
+If you `switch` over the exported `DType` type exhaustively, add cases for
+`"date32"`, `"timestamp_ns"` and `"uint64"`.
+
 ## Traps
 
-- **int64 is `bigint` everywhere.** `toRows()` yields `2n`; plain
+- **int64 and uint64 are `bigint` everywhere.** `toRows()` yields `2n`; plain
   `JSON.stringify` on those rows **throws** — use `stringifyRows()`.
 - **Nulls:** comparisons on null return null, so null rows never pass a
   filter. `sortBy` puts nulls last in *both* directions. `fn.count()` counts
@@ -76,8 +96,15 @@ grouped.toRows(); // materializes here
   both sides execute with all columns regardless of downstream `select`.
 - **Timestamps:** exact bigint epoch via `toRows()`/`Series.toArray()`, but
   *inside expression evaluation* they pass through epoch-ms numbers — a
-  `timestamp[us]` predicate silently loses sub-ms precision. `fn.month` uses
-  the UTC calendar, ignoring tz metadata.
+  `timestamp[us]` or `[ns]` predicate silently loses sub-ms precision. `fn.month` uses
+  the UTC calendar, ignoring tz metadata. (Sorting, grouping and joining on
+  a `timestamp_ns` column do compare exact values.)
+- **Dates are day counts in expressions too:** `col("d").gte(19783)`.
+  Comparing a `date32` column with a timestamp column compares days with
+  milliseconds; nothing converts for you. `fn.month` accepts both.
+- **uint64 never wraps:** arithmetic on two 64-bit integer columns, at least
+  one of them `uint64`, stays exact and throws if a result is outside
+  0…2^64−1. Cast to `int64` or `float64` first if you need negatives.
 - **Bare aggregates outside `groupBy`/`.overAll()`** throw — but only at
   collect time, not when you build the plan.
 - **`toTensor()`** rejects nulls ("call `.fillNull(...)` first") and
@@ -89,8 +116,10 @@ grouped.toRows(); // materializes here
 
 ## Tests
 
-`npm test` — includes byte-level pruning proofs and null-semantics
-regression tests for issue #102.
+`npm test` — includes byte-level pruning proofs, null-semantics regression
+tests for issue #102, and pyarrow round trips for the date, nanosecond and
+uint64 columns (skipped without a Python that has pyarrow, see
+[docs/TESTING.md](../../docs/TESTING.md)).
 
 ## Provenance
 

@@ -12,7 +12,7 @@
  * finished initializing.
  */
 import { Bool, Field, Table, type Vector } from "apache-arrow";
-import { cellAt, columnToArray, timestampDateAt } from "./access.ts";
+import { cellAt, columnToArray, dateDateAt, timestampDateAt } from "./access.ts";
 import {
   arrowTypeFor,
   describeField,
@@ -34,13 +34,21 @@ function groupKey(v: unknown): string {
 function convertScalar(value: unknown, from: DType, to: DType): unknown {
   if (value === null || value === undefined) return null;
   if (to === "int64") {
+    if (from === "uint64" && (value as bigint) > 9223372036854775807n) {
+      throw new Error(`Series.cast: uint64 value ${value as bigint}n does not fit in int64`);
+    }
     return typeof value === "bigint" ? value : BigInt(Math.trunc(value as number));
   }
-  if (from === "int64" && isNumericDType(to)) {
+  if (to === "uint64") {
+    const big = typeof value === "bigint" ? value : BigInt(Math.trunc(value as number));
+    if (big < 0n || big > 18446744073709551615n) throw new Error(`Series.cast: ${from} value ${big}n does not fit in uint64`);
+    return big;
+  }
+  if ((from === "int64" || from === "uint64") && isNumericDType(to)) {
     const big = value as bigint;
     if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
       throw new Error(
-        `Series.cast: int64 value ${big}n is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER ` +
+        `Series.cast: ${from} value ${big}n is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER ` +
           `and cannot be cast to "${to}" without silent precision loss`,
       );
     }
@@ -64,6 +72,7 @@ const NUMERIC_LIKE: ReadonlySet<DType> = new Set([
   "uint16",
   "uint32",
   "int64",
+  "uint64",
   "float32",
   "float64",
 ]);
@@ -102,13 +111,15 @@ export class Series<T = unknown> {
   }
 
   /** ms-truncated Date view of a timestamp column — documented lossy convenience;
-   * see access.ts's timestampDateAt / docs/spikes/arrow-parity.md sharp edge #3. */
+   * see access.ts's timestampDateAt / docs/spikes/arrow-parity.md sharp edge #3.
+   * For a date32 column, the UTC midnight that starts each day. */
   toDates(): (Date | null)[] {
-    if (!isTimestampDType(this.dtype)) {
-      throw new Error(`Series.toDates(): "${this.name}" is dtype "${this.dtype}", not a timestamp column`);
+    if (!isTimestampDType(this.dtype) && this.dtype !== "date32") {
+      throw new Error(`Series.toDates(): "${this.name}" is dtype "${this.dtype}", not a timestamp or date32 column`);
     }
+    const dateAt = this.dtype === "date32" ? dateDateAt : timestampDateAt;
     const out: (Date | null)[] = new Array(this.length);
-    for (let i = 0; i < this.length; i++) out[i] = timestampDateAt(this.vector, i);
+    for (let i = 0; i < this.length; i++) out[i] = dateAt(this.vector, i);
     return out;
   }
 
@@ -167,7 +178,7 @@ export class Series<T = unknown> {
     if (!sameGroup) {
       throw new Error(
         `Series.cast: unsupported cast from "${this.dtype}" to "${target}" in v1 ` +
-          `(only numeric<->numeric and utf8<->dictionary casts are supported — timestamp/list/struct ` +
+          `(only numeric<->numeric and utf8<->dictionary casts are supported — timestamp/date32/list/struct ` +
           `casts, and casts across the numeric/string boundary, are not implemented)`,
       );
     }
@@ -180,7 +191,7 @@ export class Series<T = unknown> {
    * @johnhenry/math-plus-tensor-core is an OPTIONAL peerDependency, never a regular
    * dependency, so this package's static import graph has zero edge to the
    * tensor track. Throws for dtypes Tensor can't represent (utf8,
-   * dictionary, timestamp, list, struct) — no silent misconversion.
+   * dictionary, timestamp, date32, list, struct) — no silent misconversion.
    */
   async toTensor(): Promise<unknown> {
     const { seriesToTensor } = await import("./tensor.ts");

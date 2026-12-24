@@ -10,15 +10,18 @@
  *   case the result stays int64. No wider numeric-type lattice (e.g.
  *   int32 + int32 -> float64, not int32) — keeps the type-inference surface
  *   small; users who need int32 arithmetic can `.cast()` back down.
- * - `fn.sum()` mirrors that rule (int64 in -> int64 out, everything else ->
- *   float64). `fn.count()` is always int64. `fn.mean()`/`fn.stddev()` are
+ * - uint64 stays exact too: two 64-bit integer operands of which at least one
+ *   is uint64 give uint64, and a result outside its range throws when the
+ *   column is built (cast to int64 or float64 first if you need one).
+ * - `fn.sum()` mirrors that rule (int64 in -> int64 out, uint64 in -> uint64
+ *   out, everything else -> float64). `fn.count()` is always int64. `fn.mean()`/`fn.stddev()` are
  *   always float64.
  * - `fn.month()` produces int32; every other `fn.*` scalar math function
  *   (issue #38 — sin/cos/exp/ln/sqrt/...) produces float64, matching
  *   `Math.*`'s own return type and mirroring the arithmetic-promotion rule
  *   above (there is no int-in/int-out elementary math function here).
  */
-import { Bool, DataType, Field, Int32, Int64, Schema, Utf8, Float64 } from "apache-arrow";
+import { Bool, DataType, Field, Int32, Int64, Schema, Uint64, Utf8, Float64 } from "apache-arrow";
 import {
   AggExpr,
   ArithExpr,
@@ -46,6 +49,10 @@ function isInt64(t: DataType): boolean {
   return DataType.isInt(t) && t.bitWidth === 64 && t.isSigned;
 }
 
+function isUint64(t: DataType): boolean {
+  return DataType.isInt(t) && t.bitWidth === 64 && !t.isSigned;
+}
+
 export function inferExprType(expr: Expr, schema: Schema): DataType {
   if (expr instanceof ColumnExpr) return fieldFor(schema, expr.name).type;
   if (expr instanceof LiteralExpr) {
@@ -61,13 +68,14 @@ export function inferExprType(expr: Expr, schema: Schema): DataType {
   if (expr instanceof ArithExpr) {
     const l = inferExprType(expr.left, schema);
     const r = inferExprType(expr.right, schema);
-    return isInt64(l) && isInt64(r) ? new Int64() : new Float64();
+    if (isInt64(l) && isInt64(r)) return new Int64();
+    return (isInt64(l) || isUint64(l)) && (isInt64(r) || isUint64(r)) ? new Uint64() : new Float64();
   }
   if (expr instanceof AggExpr) {
     if (expr.op === "count") return new Int64();
     if (expr.op === "sum") {
       const inner = expr.inner ? inferExprType(expr.inner, schema) : new Float64();
-      return isInt64(inner) ? new Int64() : new Float64();
+      return isInt64(inner) ? new Int64() : isUint64(inner) ? new Uint64() : new Float64();
     }
     return new Float64(); // mean, stddev
   }

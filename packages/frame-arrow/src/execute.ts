@@ -20,8 +20,8 @@
  * everything else (select/drop/rename/withColumns/filter/sortBy/limit/
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
-import { type Field, Table, type Vector } from "apache-arrow";
-import { columnToArray } from "./access.ts";
+import { DataType, type Field, Table, type Vector } from "apache-arrow";
+import { columnToArray, keyValueAt, readsStoredValue, timestampNanosAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr } from "./expr.ts";
 import { evalRowwise, reduceGroup } from "./eval-expr.ts";
@@ -188,7 +188,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         const v = input.getChild(k.column);
         if (!v) throw new Error(`sortBy: no such column "${k.column}"`);
         const arr: unknown[] = new Array(v.length);
-        for (let i = 0; i < v.length; i++) arr[i] = v.get(i);
+        for (let i = 0; i < v.length; i++) arr[i] = keyValueAt(v, i);
         return { values: arr, descending: !!k.descending };
       });
       const indices = Array.from({ length: input.numRows }, (_, i) => i);
@@ -275,7 +275,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const groupIndices = new Map<string, number[]>();
       const groupKeyValues = new Map<string, unknown[]>();
       for (let i = 0; i < input.numRows; i++) {
-        const keyVals = keyVectors.map((v) => v.get(i));
+        const keyVals = keyVectors.map((v) => keyValueAt(v, i));
         const keyStr = keyVals
           .map((v) => (typeof v === "bigint" ? `b:${v.toString()}` : JSON.stringify(v)))
           .join(" ");
@@ -355,10 +355,19 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       // literal "\0null" marker for every null, so two unrelated null-keyed rows
       // from opposite sides spuriously matched each other.
       let joinNullSeq = 0;
+      // Keys that a JS number would round, so that different values would match: a timestamp_ns against a timestamp of
+      // any unit is compared in nanoseconds, a uint64 against a 64-bit integer as a bigint.
+      const exactKey = keys.map((_, k): "nanos" | "int" | null => {
+        const types = [leftKeyVectors[k] as Vector, rightKeyVectors[k] as Vector].map((v) => v.type as DataType);
+        if (types.every((t) => DataType.isTimestamp(t)) && types.some((t) => readsStoredValue(t))) return "nanos";
+        if (types.every((t) => DataType.isInt(t) && t.bitWidth === 64) && types.some((t) => DataType.isInt(t) && !t.isSigned)) return "int";
+        return null;
+      });
       const keyStrAt = (vectors: readonly Vector[], i: number): string =>
         vectors
-          .map((v) => {
-            const val = v.get(i);
+          .map((v, k) => {
+            const val = exactKey[k] === "nanos" ? timestampNanosAt(v, i) : keyValueAt(v, i);
+            if (exactKey[k] !== null && val !== null) return `b:${val as bigint}`;
             if (val === null || val === undefined) return ` null:${joinNullSeq++}`;
             if (typeof val === "bigint" || typeof val === "number") {
               // Normalize by logical numeric value regardless of int64 (bigint)

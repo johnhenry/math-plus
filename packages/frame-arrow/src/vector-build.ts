@@ -12,9 +12,15 @@
  *   edge #2 — the timestamp[us]/[ns] builder does `BigInt(value * 1000)`,
  *   which throws on realistic inputs). They're built via `makeData` +
  *   `BigInt64Array` directly instead.
+ *
+ * date32 and uint64 are also built from their buffers: Arrow's date builder
+ * takes milliseconds or a `Date`, not the day count this package uses, and its
+ * 64-bit builder silently wraps a value that does not fit. Both throw here
+ * instead when a value is out of range. A list or struct that holds a date32
+ * or timestamp_ns is assembled from children built the same way.
  */
 import { DataType, type Field, makeData, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
-import { columnToArray } from "./access.ts";
+import { columnToArray, readsStoredValue } from "./access.ts";
 import { describeField } from "./dtype.ts";
 
 /** Build a Vector of the given Arrow type from plain JS values (bigint for timestamps/int64, null for nulls). */
@@ -22,6 +28,12 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   if (DataType.isTimestamp(type)) {
     return buildTimestampVector(values as readonly (bigint | null | undefined)[], type);
   }
+  if (DataType.isDate(type)) return buildFixedWidth(values, type, new Int32Array(values.length), toDayCount);
+  if (DataType.isInt(type) && type.bitWidth === 64 && !type.isSigned) {
+    return buildFixedWidth(values, type, new BigUint64Array(values.length), toUint64);
+  }
+  if (DataType.isList(type) && readsStoredValue((type.children[0] as Field).type)) return buildListVector(values, type);
+  if (DataType.isStruct(type) && type.children.some((f: Field) => readsStoredValue(f.type))) return buildStructVector(values, type);
   // Explicit type always passed — never inference. Safe for utf8 (stays Utf8,
   // not silently dictionary-encoded), int64 (plain Int64 builder handles
   // bigint arrays fine; only the timestamp builder is broken), dictionary,
@@ -44,6 +56,69 @@ function buildTimestampVector(values: readonly (bigint | null | undefined)[], ty
     }
   }
   return new Vector([makeData({ type, length: n, nullCount, nullBitmap, data })]);
+}
+
+function toDayCount(v: unknown): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < -2147483648 || v > 2147483647) {
+    throw new RangeError(
+      `a date32 value must be a whole number of days since 1970-01-01, got ${v instanceof Date ? "a Date" : String(v)} ` +
+        `(from a Date: Math.floor(date.getTime() / 86400000))`,
+    );
+  }
+  return v;
+}
+
+function toUint64(v: unknown): bigint {
+  const big = typeof v === "bigint" ? v : BigInt(v as number);
+  if (big < 0n || big > 0xffff_ffff_ffff_ffffn) {
+    throw new RangeError(`${big} does not fit in uint64 (0 to 18446744073709551615)`);
+  }
+  return big;
+}
+
+/** Validity bitmap for `values`; a set bit means valid, per the Arrow convention. */
+function validity(values: readonly unknown[]): { nullBitmap: Uint8Array; nullCount: number } {
+  const nullBitmap = new Uint8Array(Math.max(1, Math.ceil(values.length / 8)));
+  let nullCount = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] === null || values[i] === undefined) nullCount++;
+    else nullBitmap[i >> 3] = (nullBitmap[i >> 3] as number) | (1 << (i & 7));
+  }
+  return { nullBitmap, nullCount };
+}
+
+function buildFixedWidth<T extends number | bigint>(
+  values: readonly unknown[],
+  type: DataType,
+  data: { [index: number]: T },
+  convert: (v: unknown) => T,
+): Vector {
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] !== null && values[i] !== undefined) data[i] = convert(values[i]);
+  }
+  return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
+}
+
+function buildListVector(values: readonly unknown[], type: DataType): Vector {
+  const items: unknown[] = [];
+  const valueOffsets = new Int32Array(values.length + 1);
+  values.forEach((v, i) => {
+    if (v !== null && v !== undefined) for (const item of v as Iterable<unknown>) items.push(item);
+    valueOffsets[i + 1] = items.length;
+  });
+  const child = buildVector(items, (type.children[0] as Field).type).data[0];
+  return new Vector([makeData({ type, length: values.length, ...validity(values), valueOffsets, child } as never)]);
+}
+
+function buildStructVector(values: readonly unknown[], type: DataType): Vector {
+  const children = (type.children as Field[]).map(
+    (f) =>
+      buildVector(
+        values.map((v) => (v as Record<string, unknown> | null | undefined)?.[f.name] ?? null),
+        f.type,
+      ).data[0],
+  );
+  return new Vector([makeData({ type, length: values.length, ...validity(values), children } as never)]);
 }
 
 /** Build a new Table containing only the given row indices of `table`, in that order.
