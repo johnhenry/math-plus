@@ -10,9 +10,17 @@
  * truncates microsecond precision. `timestampExactAt` instead reads the
  * underlying int64 buffer directly (chunk-transparent) to preserve exactness;
  * `timestampDateAt` is the explicit, documented-lossy `Date` convenience path.
+ *
+ * date32 follows the same rule: a cell is the stored value, the number of days
+ * since 1970-01-01 (`number`, negative before it). `Vector.get()` would return
+ * that day as epoch milliseconds instead, so `dateDaysAt` reads the int32
+ * buffer. The rule also holds one level down, for a date32 or timestamp_ns
+ * inside a list or a struct.
  */
-import type { Vector } from "apache-arrow";
-import { type DType } from "./dtype.ts";
+import { DataType, type Vector } from "apache-arrow";
+import { type DType, isTimestampDType } from "./dtype.ts";
+
+const MS_PER_DAY = 86_400_000;
 
 /**
  * Read the raw int64 buffer value backing a timestamp (or int64) Vector at
@@ -24,6 +32,11 @@ import { type DType } from "./dtype.ts";
  * `chunk.offset` arithmetic is needed once you've found the right chunk.
  */
 export function rawInt64At(vector: Vector, index: number): bigint | null {
+  return rawValueAt(vector, index) as bigint | null;
+}
+
+/** The same direct buffer read for any fixed-width column (int32-backed date32, int64-backed timestamps). */
+function rawValueAt(vector: Vector, index: number): number | bigint | null {
   if (index < 0 || index >= vector.length) {
     throw new RangeError(`index ${index} out of bounds for vector of length ${vector.length}`);
   }
@@ -31,15 +44,15 @@ export function rawInt64At(vector: Vector, index: number): bigint | null {
   let acc = 0;
   for (const chunk of vector.data) {
     if (index < acc + chunk.length) {
-      const values = chunk.values as unknown as BigInt64Array;
-      return values[index - acc] as bigint;
+      const values = chunk.values as unknown as BigInt64Array | Int32Array;
+      return values[index - acc] as number | bigint;
     }
     acc += chunk.length;
   }
   throw new RangeError(`index ${index} out of bounds`);
 }
 
-/** Exact epoch value (in the column's own unit — ms or us) as a bigint, or null. */
+/** Exact epoch value (in the column's own unit — ms, us or ns) as a bigint, or null. */
 export function timestampExactAt(vector: Vector, index: number): bigint | null {
   return rawInt64At(vector, index);
 }
@@ -51,16 +64,75 @@ export function timestampDateAt(vector: Vector, index: number): Date | null {
   return ms === null ? null : new Date(ms);
 }
 
+/** The stored day count of a date32 column (days since 1970-01-01), or null. */
+export function dateDaysAt(vector: Vector, index: number): number | null {
+  return rawValueAt(vector, index) as number | null;
+}
+
+/** Convenience: the UTC midnight that starts a date32 cell's day, as a `Date`. */
+export function dateDateAt(vector: Vector, index: number): Date | null {
+  const days = dateDaysAt(vector, index);
+  return days === null ? null : new Date(days * MS_PER_DAY);
+}
+
+/** True for the types whose cells are read from the stored buffer, not Arrow's converting `get()`, at every nesting
+ * level. (A timestamp_ms/us nested in a list or struct predates this rule and still reads through `get()`.) */
+export function readsStoredValue(type: DataType): boolean {
+  return DataType.isDate(type) || (DataType.isTimestamp(type) && type.unit === 3); /* NANOSECOND */
+}
+
+/**
+ * A cell as expression evaluation sees it: `Vector.get()` (so timestamps are epoch milliseconds, see eval-expr.ts),
+ * except that date32 is its stored day count, the same number `toRows()` and `Series.toArray()` return.
+ */
+export function exprValueAt(vector: Vector, index: number): unknown {
+  return DataType.isDate(vector.type) ? dateDaysAt(vector, index) : (vector.get(index) as unknown);
+}
+
+/** A cell as used for ordering, grouping and join keys: like {@link exprValueAt}, but a timestamp_ns is its exact
+ * bigint, because distinct nanosecond values can round to the same epoch-millisecond float. */
+export function keyValueAt(vector: Vector, index: number): unknown {
+  return readsStoredValue(vector.type) ? rawValueAt(vector, index) : (vector.get(index) as unknown);
+}
+
+/** Exact epoch nanoseconds of a timestamp column of any supported unit: what a join compares when the units differ. */
+export function timestampNanosAt(vector: Vector, index: number): bigint | null {
+  const raw = rawInt64At(vector, index);
+  if (raw === null) return null;
+  const unit = (vector.type as { unit?: number }).unit;
+  return unit === 1 ? raw * 1_000_000n : unit === 2 ? raw * 1_000n : raw;
+}
+
+/** True for the types that vector-build.ts builds from their buffer, never with Arrow's converting builder. */
+export function isBufferBuilt(type: DataType): boolean {
+  return DataType.isDate(type) || DataType.isTimestamp(type);
+}
+
+/** Plain-JS value of a list cell or struct cell; items/fields whose type satisfies `stored` are the stored value. */
+function nestedCellAt(vector: Vector, index: number, raw: unknown, stored: (type: DataType) => boolean): unknown {
+  const children = vector.type.children;
+  if (DataType.isList(vector.type)) {
+    const items = raw as Vector;
+    return stored(children[0].type)
+      ? Array.from({ length: items.length }, (_, i) => rawValueAt(items, i))
+      : (items.toJSON() as unknown);
+  }
+  const out = (raw as { toJSON(): Record<string, unknown> }).toJSON();
+  for (let k = 0; k < children.length; k++) {
+    if (stored(children[k].type)) out[children[k].name] = rawValueAt(vector.getChildAt(k) as Vector, index);
+  }
+  return out;
+}
+
 /** A single materialized cell value, dtype-aware. List/struct cells are
  * flattened to plain arrays/objects (never Arrow's Vector/StructRow proxies). */
-export function cellAt(vector: Vector, index: number, dtype: DType): unknown {
-  if (dtype === "timestamp_ms" || dtype === "timestamp_us") {
-    return timestampExactAt(vector, index);
-  }
+export function cellAt(vector: Vector, index: number, dtype: DType, stored = readsStoredValue): unknown {
+  if (isTimestampDType(dtype)) return timestampExactAt(vector, index);
+  if (dtype === "date32") return dateDaysAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
   if (dtype === "list" || dtype === "struct") {
-    return (raw as { toJSON(): unknown }).toJSON();
+    return nestedCellAt(vector, index, raw, stored);
   }
   return raw;
 }
@@ -70,4 +142,10 @@ export function columnToArray(vector: Vector, dtype: DType): unknown[] {
   const out: unknown[] = new Array(vector.length);
   for (let i = 0; i < vector.length; i++) out[i] = cellAt(vector, i, dtype);
   return out;
+}
+
+/** Like {@link columnToArray}, for a column that is about to be rebuilt: a timestamp_ms/us nested in a list or struct is
+ * its stored bigint too, where a public read gives epoch milliseconds, so the rebuilt value is exact. */
+export function storedColumnToArray(vector: Vector, dtype: DType): unknown[] {
+  return Array.from({ length: vector.length }, (_, i) => cellAt(vector, i, dtype, isBufferBuilt));
 }

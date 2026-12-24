@@ -458,6 +458,78 @@ test("a computation that passes the static caps but is still too expensive is st
   await client.close();
 });
 
+// ---- the original symbolic tools run in the sandbox too (issue #199) --------------------------------
+
+/** `x^x^...^x` with `terms` factors: small text, but the engine's work grows far faster than its size. */
+const tower = (terms: number): string => Array.from({ length: terms }, () => "x").join("^");
+
+test("simplify, differentiate, integrate and solve are stopped by the time limit and never block the server", async () => {
+  const sandbox = await import("../src/sandbox.ts");
+  const client = await connect();
+  const prev = sandbox.setComputeTimeoutMs(1000);
+  try {
+    // simplify handles a tower in under a millisecond; it is checked below with a limit no worker can meet.
+    const slow: Array<[string, Record<string, unknown>]> = [
+      ["symbolic_differentiate", { expression: tower(400) }],
+      ["symbolic_integrate", { expression: tower(400) }],
+      ["symbolic_solve", { expression: `${tower(400)} = 2` }],
+    ];
+    for (const [name, args] of slow) {
+      const t0 = performance.now();
+      let done = false;
+      const pending = call(client, name, args).finally(() => {
+        done = true;
+      });
+      // answered on the main thread while the expensive call is still running
+      const quick = await call(client, "symbolic_evaluate", { expression: "x+1", variables: { x: 1 } });
+      assert.equal(quick.json.value, 2);
+      assert.equal(done, false, `${name}: the quick call was answered first`);
+      const { raw, text } = await pending;
+      const ms = performance.now() - t0;
+      assert.equal(raw.isError, true, name);
+      assert.match(text, /^Error: computation stopped after 1000 ms/, name);
+      assert.ok(ms < 10_000, `${name}: terminated after ${ms} ms`);
+    }
+    sandbox.setComputeTimeoutMs(1);
+    const { raw, text } = await call(client, "symbolic_simplify", { expression: "x + x" });
+    assert.equal(raw.isError, true, "simplify goes through the sandbox as well");
+    assert.match(text, /^Error: computation stopped after 1 ms/);
+    sandbox.setComputeTimeoutMs(prev);
+    const after = await call(client, "symbolic_differentiate", { expression: "x^2" });
+    assert.equal(after.json.text, "2*x");
+  } finally {
+    sandbox.setComputeTimeoutMs(prev);
+  }
+  await client.close();
+});
+
+test("the sandboxed original tools keep their results, messages and accepted inputs", async () => {
+  const { Symbolic } = await import("@johnhenry/math");
+  const client = await connect();
+  const out = (e: Parameters<typeof Symbolic.toString>[0]) => ({ text: Symbolic.toString(e), latex: Symbolic.toLatex(e) });
+  // longer than the 0.3.0 tools accept (2000 characters, 1000 nodes): these four must not gain that cap
+  const long = Array.from({ length: 700 }, (_, i) => `${i + 1}*x`).join(" + ");
+  assert.ok(long.length > 2000);
+  assert.deepEqual((await call(client, "symbolic_simplify", { expression: long })).json, out(Symbolic.simplify(long)));
+  assert.deepEqual((await call(client, "symbolic_differentiate", { expression: long })).json, out(Symbolic.differentiate(long, "x")));
+  assert.deepEqual((await call(client, "symbolic_integrate", { expression: "x^2" })).json, out(Symbolic.integrate("x^2", "x")));
+  assert.deepEqual((await call(client, "symbolic_integrate", { expression: "x^2", lower: 0, upper: 3 })).json, { value: Symbolic.integrateDefinite("x^2", 0, 3, "x") });
+  assert.deepEqual((await call(client, "symbolic_solve", { expression: "t^2 = 4", variable: "t" })).json, { solutions: Symbolic.solve("(t^2) - (4)", "t").map(out) });
+
+  const thrown = (fn: () => unknown): string => {
+    try {
+      fn();
+    } catch (e) {
+      return `Error: ${(e as Error).message}`;
+    }
+    throw new Error("expected a throw");
+  };
+  assert.equal((await call(client, "symbolic_simplify", { expression: "2 +" })).text, thrown(() => Symbolic.simplify("2 +")));
+  assert.equal((await call(client, "symbolic_integrate", { expression: "x", lower: 0 })).text, "Error: provide both lower and upper for a definite integral, or neither");
+  assert.equal((await call(client, "symbolic_solve", { expression: "x = 1 = 2" })).text, "Error: expression may contain at most one '='");
+  await client.close();
+});
+
 // ---- linalg_ops ----------------------------------------------------------------------------------
 
 test("linalg_ops: det, rank, inv and matmul on hand-checked matrices", async () => {

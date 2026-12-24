@@ -1,13 +1,16 @@
 /**
- * The pure compute step of the tools added in 0.3.0: plain JSON in, plain JSON out, no MCP types. It runs in a
- * worker thread (see `sandbox.ts`) when one is available and inline otherwise; both paths apply the same static
- * guards first (`validate`), so the guarantees do not depend on which one ran.
+ * The pure compute step of the sandboxed tools: the seven added in 0.3.0 and, of the original nine, simplify,
+ * differentiate, integrate and solve. Plain JSON in, plain JSON out, no MCP types. It runs in a worker thread (see
+ * `sandbox.ts`) when one is available and inline otherwise; both paths apply the same static checks first
+ * (`validate`). The four original tools have no size checks (their inputs are frozen by the baseline fixture), so
+ * for them the worker's time and memory limit is the only bound, and there is none where no worker is available.
  */
 import { Symbolic } from "@johnhenry/math";
 import type { Expr } from "./guards.ts";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
 import {
   MAX_EXPAND_TERMS,
+  MAX_INTEGRAL_WORK,
   MAX_LINALG_DIM,
   MAX_SUBST_NODES,
   MAX_SYSTEM_SIZE,
@@ -15,11 +18,16 @@ import {
   MAX_TAYLOR_ORDER,
   checkExpression,
   estimateExpandedTerms,
+  limitWork,
   measure,
 } from "./guards.ts";
 import { assertNonsingular, determinant, inverse, numericalRank, powerOfTwoScale, requireSquare, scaled } from "./linalg.ts";
 
 export type Request =
+  | { tool: "symbolic_simplify"; expression: string }
+  | { tool: "symbolic_differentiate"; expression: string; variable: string }
+  | { tool: "symbolic_integrate"; expression: string; variable: string; lower?: number; upper?: number }
+  | { tool: "symbolic_solve"; expression: string; variable: string }
   | { tool: "symbolic_limit"; expression: string; variable: string; point: number | "inf" | "-inf"; direction: "left" | "right" | "both" }
   | { tool: "symbolic_taylor"; expression: string; variable: string; center: number; order: number }
   | { tool: "symbolic_expand"; expression: string }
@@ -52,6 +60,16 @@ function rectangular(rows: number[][], what: string): void {
 /** The static checks for a request. Throws a plain Error with the user-facing message. Cheap; safe on the main thread. */
 export function validate(req: Request): void {
   switch (req.tool) {
+    case "symbolic_simplify":
+    case "symbolic_differentiate":
+    case "symbolic_solve":
+      return; // original tools: every input they accepted before is still accepted
+    case "symbolic_integrate":
+      if ((req.lower === undefined) !== (req.upper === undefined)) {
+        throw new Error("provide both lower and upper for a definite integral, or neither");
+      }
+      if (req.lower !== undefined) limitWork(req.expression, MAX_INTEGRAL_WORK, "integrating");
+      return;
     case "symbolic_limit":
     case "symbolic_taylor":
     case "symbolic_factor":
@@ -339,6 +357,17 @@ function matrixJson(t: Tensor): number[][] {
 export function compute(req: Request): unknown {
   validate(req);
   switch (req.tool) {
+    case "symbolic_simplify":
+      return exprOut(Symbolic.simplify(req.expression));
+    case "symbolic_differentiate":
+      return exprOut(Symbolic.differentiate(req.expression, req.variable));
+    case "symbolic_integrate":
+      if (req.lower !== undefined && req.upper !== undefined) {
+        return { value: Symbolic.integrateDefinite(req.expression, req.lower, req.upper, req.variable) };
+      }
+      return exprOut(Symbolic.integrate(req.expression, req.variable));
+    case "symbolic_solve":
+      return { solutions: Symbolic.solve(asZeroEquals(req.expression), req.variable).map(exprOut) };
     case "symbolic_limit":
       return limit(req);
     case "symbolic_taylor":

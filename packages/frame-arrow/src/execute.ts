@@ -20,11 +20,12 @@
  * everything else (select/drop/rename/withColumns/filter/sortBy/limit/
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
-import { type Field, Table, type Vector } from "apache-arrow";
-import { columnToArray } from "./access.ts";
+import { DataType, type Field, Table, type Vector } from "apache-arrow";
+import { columnToArray, keyValueAt, readsStoredValue, storedColumnToArray, timestampNanosAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
-import { AggExpr } from "./expr.ts";
+import { AggExpr, ColumnExpr } from "./expr.ts";
 import { evalRowwise, reduceGroup } from "./eval-expr.ts";
+import { rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
 import { buildVector, gatherRows } from "./vector-build.ts";
@@ -158,7 +159,11 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const cols: Record<string, Vector> = {};
       for (const name of outputNames) {
         const expr = node.exprs.get(name);
-        if (expr) {
+        if (expr instanceof ColumnExpr) {
+          // A plain copy: evaluating it would turn a timestamp into epoch-ms numbers.
+          fieldFor(input.schema, expr.name); // throws for an unknown column
+          cols[name] = input.getChild(expr.name) as Vector;
+        } else if (expr) {
           const values = evalRowwise(expr, input);
           const type = inferExprType(expr, input.schema);
           cols[name] = buildVector(values, type);
@@ -188,7 +193,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         const v = input.getChild(k.column);
         if (!v) throw new Error(`sortBy: no such column "${k.column}"`);
         const arr: unknown[] = new Array(v.length);
-        for (let i = 0; i < v.length; i++) arr[i] = v.get(i);
+        for (let i = 0; i < v.length; i++) arr[i] = keyValueAt(v, i);
         return { values: arr, descending: !!k.descending };
       });
       const indices = Array.from({ length: input.numRows }, (_, i) => i);
@@ -275,7 +280,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const groupIndices = new Map<string, number[]>();
       const groupKeyValues = new Map<string, unknown[]>();
       for (let i = 0; i < input.numRows; i++) {
-        const keyVals = keyVectors.map((v) => v.get(i));
+        const keyVals = keyVectors.map((v) => keyValueAt(v, i));
         const keyStr = keyVals
           .map((v) => (typeof v === "bigint" ? `b:${v.toString()}` : JSON.stringify(v)))
           .join(" ");
@@ -355,10 +360,19 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       // literal "\0null" marker for every null, so two unrelated null-keyed rows
       // from opposite sides spuriously matched each other.
       let joinNullSeq = 0;
+      // Keys that a JS number would round, so that different values would match: a timestamp_ns against a timestamp of
+      // any unit is compared in nanoseconds, a uint64 against a 64-bit integer as a bigint.
+      const exactKey = keys.map((_, k): "nanos" | "int" | null => {
+        const types = [leftKeyVectors[k] as Vector, rightKeyVectors[k] as Vector].map((v) => v.type as DataType);
+        if (types.every((t) => DataType.isTimestamp(t)) && types.some((t) => readsStoredValue(t))) return "nanos";
+        if (types.every((t) => DataType.isInt(t) && t.bitWidth === 64) && types.some((t) => DataType.isInt(t) && !t.isSigned)) return "int";
+        return null;
+      });
       const keyStrAt = (vectors: readonly Vector[], i: number): string =>
         vectors
-          .map((v) => {
-            const val = v.get(i);
+          .map((v, k) => {
+            const val = exactKey[k] === "nanos" ? timestampNanosAt(v, i) : keyValueAt(v, i);
+            if (exactKey[k] !== null && val !== null) return `b:${val as bigint}`;
             if (val === null || val === undefined) return ` null:${joinNullSeq++}`;
             if (typeof val === "bigint" || typeof val === "number") {
               // Normalize by logical numeric value regardless of int64 (bigint)
@@ -415,12 +429,16 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
       for (const field of leftTable.schema.fields as Field[]) {
         const desc = describeField(field);
-        const values = columnToArray(leftTable.getChild(field.name) as Vector, desc.dtype);
+        const values = storedColumnToArray(leftTable.getChild(field.name) as Vector, desc.dtype);
         let rightKeyValues: unknown[] | null = null;
+        let rightDesc = desc;
         if (keys.includes(field.name)) {
           const rField = (rightTable.schema.fields as Field[]).find((f) => f.name === field.name);
           const rVec = rField ? (rightTable.getChild(field.name) as Vector) : null;
-          rightKeyValues = rVec && rField ? columnToArray(rVec, describeField(rField).dtype) : null;
+          if (rVec && rField) {
+            rightDesc = describeField(rField);
+            rightKeyValues = storedColumnToArray(rVec, rightDesc.dtype);
+          }
         }
         const gathered: unknown[] = new Array(rowCount);
         for (let r = 0; r < rowCount; r++) {
@@ -429,7 +447,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
             gathered[r] = values[li];
           } else if (rightKeyValues) {
             const rj = rightIdx[r];
-            gathered[r] = rj === null || rj === undefined ? null : rightKeyValues[rj];
+            gathered[r] = rj === null || rj === undefined ? null : rightKeyAsLeft(rightKeyValues[rj], rightDesc, desc);
           } else {
             gathered[r] = null;
           }
@@ -441,7 +459,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         if (keys.includes(field.name)) continue;
         const outName = leftNames.has(field.name) ? field.name + suffix : field.name;
         const desc = describeField(field);
-        const values = columnToArray(rightTable.getChild(field.name) as Vector, desc.dtype);
+        const values = storedColumnToArray(rightTable.getChild(field.name) as Vector, desc.dtype);
         const gathered: unknown[] = new Array(rowCount);
         for (let r = 0; r < rowCount; r++) {
           const rj = rightIdx[r];

@@ -9,7 +9,8 @@
  * The nine original tools do not use the size guards above (their inputs and outputs are frozen by the baseline
  * fixture), except for the two checks that bound a loop the engine runs term by term: {@link iterationWork}
  * (`symbolic_evaluate`, definite `symbolic_integrate`) and {@link MAX_SOLVE_DIM} (`linalg_solve`). Inputs under
- * those limits produce byte-identical results.
+ * those limits produce byte-identical results. simplify, differentiate, integrate and solve also run in the sandbox,
+ * whose time and memory limit is what bounds an expression such as a tall power tower.
  */
 import { Symbolic } from "@johnhenry/math";
 
@@ -211,4 +212,12 @@ export function iterationWork(root: Expr, variables: Record<string, number> = {}
     for (const c of children(e)) stack.push({ e: c, span: childSpan });
   }
   return work;
+}
+
+/** Refuses a `sum`/`product` the engine would run term by term for longer than `max` iterations (the one runaway loop in the original tools). */
+export function limitWork(expression: string, max: number, verb: string, variables: Record<string, number> = {}): void {
+  const work = iterationWork(Symbolic.parse(expression), variables);
+  if (work > max) {
+    throw new Error(`${verb} this would run a sum or product for about ${work.toExponential(1)} iterations; the limit is ${max.toExponential(0)}. Shorten the range or sum it by hand`);
+  }
 }

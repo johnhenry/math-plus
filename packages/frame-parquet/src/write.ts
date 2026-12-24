@@ -29,7 +29,10 @@
  * ## Dtype coverage
  *
  * Same v1 scope as the read path (see schema.ts's module doc): bool, all
- * int/uint widths, int64, float32/64, utf8, timestamp_ms/us. "dictionary"
+ * int/uint widths, int64/uint64, float32/64, utf8, date32 (DATE),
+ * timestamp_ms/us/ns. Nanoseconds have no legacy converted type, so they carry
+ * a logical TIMESTAMP annotation, whose UTC flag is set when the column has a
+ * timezone. "dictionary"
  * columns are written as plain STRING data (Parquet's own dictionary
  * encoding is an internal, automatic optimization hyparquet-writer applies
  * to STRING columns on its own when it shrinks the encoded size — there's
@@ -50,7 +53,7 @@
  * public `Frame` API.
  *
  * hyparquet-writer's `schemaOverrides` mechanism (used below for
- * int8/16/uint8/16/32/timestamp_us) explicitly rejects nested
+ * int8/16, uint8/16/32/64, timestamp_us/ns and date32) explicitly rejects nested
  * (`num_children`-bearing) overrides ("schema override does not support
  * nested types", hyparquet-writer's src/schema.js) — so once any column
  * needs a LIST/STRUCT subtree, the whole explicit `schema` array is built by
@@ -101,7 +104,7 @@ interface FieldPlan {
  * the top-level scalar-override cases in {@link planField} and by the
  * list-item/struct-field leaves in {@link planListSchema}/{@link planStructSchema},
  * which need the exact same per-leaf type mapping one level down. */
-function scalarSchemaElement(name: string, dtype: DType, nullable: boolean): SchemaElement {
+function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, timezone?: string | null): SchemaElement {
   const repetition_type = nullable ? "OPTIONAL" : "REQUIRED";
   switch (dtype) {
     case "bool":
@@ -121,6 +124,17 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean): Sch
       return { name, type: "INT64", converted_type: "TIMESTAMP_MILLIS", repetition_type };
     case "timestamp_us":
       return { name, type: "INT64", converted_type: "TIMESTAMP_MICROS", repetition_type };
+    case "timestamp_ns":
+      return {
+        name,
+        type: "INT64",
+        logical_type: { type: "TIMESTAMP", isAdjustedToUTC: Boolean(timezone), unit: "NANOS" },
+        repetition_type,
+      };
+    case "date32":
+      return { name, type: "INT32", converted_type: "DATE", repetition_type };
+    case "uint64":
+      return { name, type: "INT64", converted_type: "UINT_64", repetition_type };
     case "int8":
       return { name, type: "INT32", converted_type: "INT_8", repetition_type };
     case "int16":
@@ -162,7 +176,8 @@ function planListSchema(field: FieldDescriptor, series: Series): readonly Schema
   if (!itemDType) throw new Error(`writeParquet: list column "${name}" is missing itemDType`);
   const listType = series.toVector().type as List;
   const itemField = listType.children[0] as Field;
-  const elementSchema = scalarSchemaElement("element", itemDType, itemField.nullable);
+  const timezone = (itemField.type as { timezone?: string | null }).timezone;
+  const elementSchema = scalarSchemaElement("element", itemDType, itemField.nullable, timezone);
   return [
     { name, converted_type: "LIST", repetition_type: field.nullable ? "OPTIONAL" : "REQUIRED", num_children: 1 },
     { name: "list", repetition_type: "REPEATED", num_children: 1 },
@@ -178,7 +193,7 @@ function planStructSchema(field: FieldDescriptor): readonly SchemaElement[] {
   const name = field.name;
   const structFields = field.structFields;
   if (!structFields) throw new Error(`writeParquet: struct column "${name}" is missing structFields`);
-  const children = structFields.map((sf) => scalarSchemaElement(sf.name, sf.dtype, sf.nullable));
+  const children = structFields.map((sf) => scalarSchemaElement(sf.name, sf.dtype, sf.nullable, sf.timezone));
   return [{ name, repetition_type: field.nullable ? "OPTIONAL" : "REQUIRED", num_children: children.length }, ...children];
 }
 
@@ -209,8 +224,11 @@ function planField(field: FieldDescriptor, series: Series): FieldPlan {
     case "uint8":
     case "uint16":
     case "uint32":
+    case "uint64":
     case "timestamp_us":
-      return { column: { name, data: values }, override: scalarSchemaElement(name, dtype, nullable) };
+    case "timestamp_ns":
+    case "date32":
+      return { column: { name, data: values }, override: scalarSchemaElement(name, dtype, nullable, field.timezone) };
     case "list":
       return { column: { name, data: values }, overrideSubtree: planListSchema(field, series) };
     case "struct":
@@ -258,7 +276,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   // columnData type" if any columnData entry still carries a `type`/`nullable`
   // once an explicit `schema` is passed (src/write.js) — which happens for
   // every write that has at least one int8/int16/uint8/uint16/uint32/
-  // timestamp_us/list/struct column (the dtypes that need an explicit schema
+  // uint64/timestamp_us/timestamp_ns/date32/list/struct column (the dtypes that need an explicit schema
   // entry). schemaFromColumnData({ columnData, schemaOverrides }) already
   // computes a full SchemaElement for every column (override or
   // auto-detected-from-type), so once we go explicit we strip type/nullable

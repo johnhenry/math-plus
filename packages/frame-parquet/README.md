@@ -66,7 +66,14 @@ of entry points by design (deviation from issue #20's sketch, documented).
   whole-file pruning; every matched file is read on collect.
 - **Sync accessors on a lazy frame throw** — use `collectAsync()`.
 - **Timestamps read back as raw bigints**, not `Date` (deliberately
-  overriding hyparquet's lossy `Date` parsers).
+  overriding hyparquet's lossy `Date` parsers), in the column's own unit:
+  ms, µs or ns.
+- **DATE columns read back as day counts** (`date32`: days since 1970-01-01,
+  a `number`), and UINT_64 columns as `bigint`. A `filter` uses the same
+  values: `{ day: { $gte: 19783 } }`, not a `Date` or a string.
+- **Nanosecond timestamps keep only "UTC or not".** A column with any
+  timezone is written as UTC-adjusted and reads back with timezone `UTC`; a
+  naive one stays naive. INT96, TIME, DECIMAL and MAP columns still throw.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.

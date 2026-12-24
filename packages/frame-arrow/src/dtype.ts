@@ -4,13 +4,17 @@
  * "v1 type claims"). Anything not in {@link DType} throws {@link UnsupportedTypeError}
  * the moment it is actually inspected — never silently mishandled.
  *
- * Deferred past v1 (frozen by the spike, do not silently expand or drop):
- * timestamp[ns], date32/64, time32/64, duration, decimal128, deeply nested
- * types (list<struct>, struct<list>, map), delta dictionaries, large_utf8/large_list.
+ * The spike froze this list so that it is never expanded silently. `date32`,
+ * `timestamp_ns` and `uint64` were added explicitly by owner decision (issue
+ * #174, recorded in the spike), each with a pyarrow oracle test. Still
+ * deferred, one decision each: date64, time32/64, duration, decimal128, deeply
+ * nested types (list<struct>, struct<list>, map), delta dictionaries,
+ * large_utf8/large_list.
  */
 import {
   Bool,
   DataType,
+  DateDay,
   Dictionary,
   Field,
   Float32,
@@ -23,8 +27,10 @@ import {
   Schema,
   TimestampMicrosecond,
   TimestampMillisecond,
+  TimestampNanosecond,
   Uint16,
   Uint32,
+  Uint64,
   Uint8,
   Utf8,
   type Vector,
@@ -39,12 +45,15 @@ export type DType =
   | "uint16"
   | "uint32"
   | "int64"
+  | "uint64"
   | "float32"
   | "float64"
   | "utf8"
   | "dictionary"
   | "timestamp_ms"
   | "timestamp_us"
+  | "timestamp_ns"
+  | "date32"
   | "list"
   | "struct";
 
@@ -53,7 +62,7 @@ export interface FieldDescriptor {
   readonly name: string;
   readonly dtype: DType;
   readonly nullable: boolean;
-  /** IANA timezone name, or null for naive; only set for timestamp_ms/timestamp_us. */
+  /** IANA timezone name, or null for naive; only set for timestamp_ms/timestamp_us/timestamp_ns. */
   readonly timezone?: string | null;
   /** Element dtype; only set for dtype === "list". */
   readonly itemDType?: DType;
@@ -67,7 +76,7 @@ export class UnsupportedTypeError extends TypeError {
   constructor(columnName: string, arrowType: DataType) {
     super(
       `column "${columnName}" has Arrow type ${arrowType.toString()} which @johnhenry/math-plus-frame-arrow v1 does not support ` +
-        `(deferred: timestamp[ns], date32/64, time32/64, duration, decimal128, deeply nested types, ` +
+        `(deferred: date64, time32/64, duration, decimal128, deeply nested types, ` +
         `delta dictionaries, large_utf8/large_list — see docs/spikes/arrow-parity.md). ` +
         `Cast or drop this column in Arrow/pyarrow before loading it into a Frame.`,
     );
@@ -97,8 +106,7 @@ export function describeField(field: Field): FieldDescriptor {
       case 32:
         return { ...base, dtype: type.isSigned ? "int32" : "uint32" };
       case 64:
-        if (!type.isSigned) throw new UnsupportedTypeError(field.name, type);
-        return { ...base, dtype: "int64" };
+        return { ...base, dtype: type.isSigned ? "int64" : "uint64" };
       default:
         throw new UnsupportedTypeError(field.name, type);
     }
@@ -122,7 +130,14 @@ export function describeField(field: Field): FieldDescriptor {
     if (type.unit === 2 /* MICROSECOND */) {
       return { ...base, dtype: "timestamp_us", timezone: type.timezone ?? null };
     }
-    throw new UnsupportedTypeError(field.name, type); // seconds, nanoseconds deferred
+    if (type.unit === 3 /* NANOSECOND */) {
+      return { ...base, dtype: "timestamp_ns", timezone: type.timezone ?? null };
+    }
+    throw new UnsupportedTypeError(field.name, type); // seconds deferred
+  }
+  if (DataType.isDate(type)) {
+    if (type.unit === 0 /* DAY */) return { ...base, dtype: "date32" };
+    throw new UnsupportedTypeError(field.name, type); // date64 (milliseconds) deferred
   }
   if (DataType.isList(type)) {
     const itemField = type.children[0] as Field;
@@ -171,6 +186,8 @@ export function arrowTypeFor(
       return new Uint32();
     case "int64":
       return new Int64();
+    case "uint64":
+      return new Uint64();
     case "float32":
       return new Float32();
     case "float64":
@@ -183,6 +200,10 @@ export function arrowTypeFor(
       return new TimestampMillisecond(opts.timezone ?? null);
     case "timestamp_us":
       return new TimestampMicrosecond(opts.timezone ?? null);
+    case "timestamp_ns":
+      return new TimestampNanosecond(opts.timezone ?? null);
+    case "date32":
+      return new DateDay();
     case "list":
       return new List(new Field("item", opts.itemType ?? new Float64(), true));
     case "struct":
@@ -195,11 +216,11 @@ export function arrowTypeFor(
 }
 
 export function isBigIntDType(dtype: DType): boolean {
-  return dtype === "int64";
+  return dtype === "int64" || dtype === "uint64";
 }
 
 export function isTimestampDType(dtype: DType): boolean {
-  return dtype === "timestamp_ms" || dtype === "timestamp_us";
+  return dtype === "timestamp_ms" || dtype === "timestamp_us" || dtype === "timestamp_ns";
 }
 
 export function isNumericDType(dtype: DType): boolean {
@@ -211,6 +232,7 @@ export function isNumericDType(dtype: DType): boolean {
     dtype === "uint16" ||
     dtype === "uint32" ||
     dtype === "int64" ||
+    dtype === "uint64" ||
     dtype === "float32" ||
     dtype === "float64"
   );
@@ -218,8 +240,8 @@ export function isNumericDType(dtype: DType): boolean {
 
 /** Best-effort human label, e.g. "timestamp[us, America/Los_Angeles]". */
 export function dtypeLabel(d: FieldDescriptor): string {
-  if (d.dtype === "timestamp_ms" || d.dtype === "timestamp_us") {
-    const unit = d.dtype === "timestamp_ms" ? "ms" : "us";
+  if (isTimestampDType(d.dtype)) {
+    const unit = d.dtype.slice("timestamp_".length);
     return d.timezone ? `timestamp[${unit}, ${d.timezone}]` : `timestamp[${unit}]`;
   }
   if (d.dtype === "list") return `list<${d.itemDType}>`;

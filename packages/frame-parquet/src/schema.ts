@@ -18,8 +18,9 @@
  * matters doubly here):
  *
  * - Supported leaf types: BOOLEAN, INT32 (+INT_8/INT_16/UINT_8/UINT_16/
- *   UINT_32 converted/logical annotations), INT64 (+TIMESTAMP_MILLIS/
- *   TIMESTAMP_MICROS), FLOAT, DOUBLE, BYTE_ARRAY decoded as UTF8 (hyparquet's
+ *   UINT_32 converted/logical annotations, and DATE as `date32`), INT64
+ *   (+TIMESTAMP_MILLIS/TIMESTAMP_MICROS, nanosecond TIMESTAMP as
+ *   `timestamp_ns`, and UINT_64 as `uint64`), FLOAT, DOUBLE, BYTE_ARRAY decoded as UTF8 (hyparquet's
  *   default `utf8: true` read option, which this package always sets).
  * - Supported group types (issue #30, follow-up to #20): a Parquet LIST
  *   column following the standard 3-level list/element repetition
@@ -41,8 +42,7 @@
  *   have Frame.fromArrow() reject them later; they throw
  *   {@link UnsupportedParquetTypeError} at this schema-mapping step instead,
  *   naming the column, same as every other unsupported type in this file.
- * - Deferred, throws {@link UnsupportedParquetTypeError}: INT96, INT64 with
- *   NANOS unit or unsigned width, DATE/TIME/DECIMAL/JSON/BSON/ENUM/UUID/
+ * - Deferred, throws {@link UnsupportedParquetTypeError}: INT96, TIME/DECIMAL/JSON/BSON/ENUM/UUID/
  *   FLOAT16/GEOMETRY/GEOGRAPHY/VARIANT converted or logical types, MAP
  *   columns (the outer group carries legacy `converted_type: 'MAP'` and/or
  *   `logical_type: { type: 'MAP' }` — `MAP_KEY_VALUE` only ever shows up one
@@ -61,6 +61,7 @@
 import {
   Bool,
   type DataType,
+  DateDay,
   Field,
   Float32,
   Float64,
@@ -72,8 +73,10 @@ import {
   Struct,
   TimestampMicrosecond,
   TimestampMillisecond,
+  TimestampNanosecond,
   Uint16,
   Uint32,
+  Uint64,
   Uint8,
   Utf8,
 } from "apache-arrow";
@@ -108,6 +111,7 @@ function mapInt32(element: SchemaElement): ParquetColumnType {
   if (converted_type === "UINT_8") return { dtype: "uint8" };
   if (converted_type === "UINT_16") return { dtype: "uint16" };
   if (converted_type === "UINT_32") return { dtype: "uint32" };
+  if (converted_type === "DATE" || logical_type?.type === "DATE") return { dtype: "date32" };
   if (logical_type?.type === "INTEGER") {
     const { bitWidth, isSigned } = logical_type;
     if (bitWidth === 8) return { dtype: isSigned ? "int8" : "uint8" };
@@ -116,7 +120,7 @@ function mapInt32(element: SchemaElement): ParquetColumnType {
     throw new UnsupportedParquetTypeError(name, `INT32 with logical INTEGER(bitWidth=${bitWidth})`);
   }
   if (converted_type !== undefined && converted_type !== "INT_32") {
-    throw new UnsupportedParquetTypeError(name, `INT32 with converted_type ${converted_type} (DATE/DECIMAL deferred)`);
+    throw new UnsupportedParquetTypeError(name, `INT32 with converted_type ${converted_type} (TIME/DECIMAL deferred)`);
   }
   return { dtype: "int32" };
 }
@@ -129,13 +133,11 @@ function mapInt64(element: SchemaElement): ParquetColumnType {
     const timezone = logical_type.isAdjustedToUTC ? "UTC" : null;
     if (logical_type.unit === "MILLIS") return { dtype: "timestamp_ms", timezone };
     if (logical_type.unit === "MICROS") return { dtype: "timestamp_us", timezone };
-    throw new UnsupportedParquetTypeError(name, `INT64 TIMESTAMP with unit ${logical_type.unit} (NANOS deferred)`);
+    if (logical_type.unit === "NANOS") return { dtype: "timestamp_ns", timezone };
+    throw new UnsupportedParquetTypeError(name, `INT64 TIMESTAMP with unit ${logical_type.unit as string}`);
   }
-  if (logical_type?.type === "INTEGER") {
-    if (logical_type.bitWidth === 64 && !logical_type.isSigned) {
-      throw new UnsupportedParquetTypeError(name, "INT64 UINT_64 (unsigned int64 has no frame-arrow dtype)");
-    }
-  }
+  if (converted_type === "UINT_64") return { dtype: "uint64" };
+  if (logical_type?.type === "INTEGER" && logical_type.bitWidth === 64 && !logical_type.isSigned) return { dtype: "uint64" };
   if (converted_type !== undefined && converted_type !== "INT_64") {
     throw new UnsupportedParquetTypeError(name, `INT64 with converted_type ${converted_type}`);
   }
@@ -336,6 +338,8 @@ export function arrowTypeFor(col: ParquetColumnType): DataType {
       return new Uint32();
     case "int64":
       return new Int64();
+    case "uint64":
+      return new Uint64();
     case "float32":
       return new Float32();
     case "float64":
@@ -346,6 +350,10 @@ export function arrowTypeFor(col: ParquetColumnType): DataType {
       return new TimestampMillisecond(col.timezone ?? null);
     case "timestamp_us":
       return new TimestampMicrosecond(col.timezone ?? null);
+    case "timestamp_ns":
+      return new TimestampNanosecond(col.timezone ?? null);
+    case "date32":
+      return new DateDay();
     default:
       throw new Error(`frame-parquet arrowTypeFor: unexpected dtype "${col.dtype}" (dictionary is not produced by the read path)`);
   }

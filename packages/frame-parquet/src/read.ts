@@ -24,7 +24,10 @@
  * parsers to identity functions so timestamp columns come back as the raw
  * exact BigInt epoch value (in the column's own unit), matching int64's own
  * BigInt convention and frame-arrow's own precision-exactness policy — never
- * handed a lossy `Date` in the first place.
+ * handed a lossy `Date` in the first place. The nanosecond and DATE parsers are
+ * identity functions for the same reason: a DATE cell is its stored day count.
+ * Footer statistics go through these parsers too, so a `filter` on such a
+ * column compares (and skips row groups) in the same stored unit.
  *
  * `READ_PARSERS` is a FULLY populated `ParquetParsers`, not a partial
  * override — a second quirk, also found while building this package: while
@@ -35,9 +38,9 @@
  * carries the ORIGINAL, unmerged `parsers` object) — so a partial override
  * reaches column decoding unmerged, and `parsers.stringFromBytes` (needed
  * for every utf8 column) ends up `undefined`. Supplying a complete object
- * sidesteps that clobber entirely. The four parsers below that this
+ * sidesteps that clobber entirely. The parsers below that this
  * package's v1 dtype set never actually reaches (JSON/GEOMETRY/GEOGRAPHY/
- * UUID/DATE all throw at the schema.ts mapping step before a read is even
+ * UUID all throw at the schema.ts mapping step before a read is even
  * attempted) throw defensively rather than being silently wrong if that
  * invariant is ever violated by a future change.
  *
@@ -82,8 +85,8 @@ function unreachableParser(kind: string): () => never {
 export const READ_PARSERS: ParquetParsers = {
   timestampFromMilliseconds: (millis: bigint) => millis,
   timestampFromMicroseconds: (micros: bigint) => micros,
-  timestampFromNanoseconds: unreachableParser("TIMESTAMP[NANOS]"),
-  dateFromDays: unreachableParser("DATE"),
+  timestampFromNanoseconds: (nanos: bigint) => nanos,
+  dateFromDays: (days: number) => days,
   stringFromBytes: (bytes: Uint8Array) => bytes && utf8Decoder.decode(bytes),
   jsonFromBytes: unreachableParser("JSON"),
   geometryFromBytes: unreachableParser("GEOMETRY"),
