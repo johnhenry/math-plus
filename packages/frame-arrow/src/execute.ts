@@ -21,10 +21,11 @@
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
 import { DataType, type Field, Table, type Vector } from "apache-arrow";
-import { columnToArray, keyValueAt, readsStoredValue, timestampNanosAt } from "./access.ts";
+import { columnToArray, keyValueAt, readsStoredValue, storedColumnToArray, timestampNanosAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
-import { AggExpr } from "./expr.ts";
+import { AggExpr, ColumnExpr } from "./expr.ts";
 import { evalRowwise, reduceGroup } from "./eval-expr.ts";
+import { rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
 import { buildVector, gatherRows } from "./vector-build.ts";
@@ -158,7 +159,11 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const cols: Record<string, Vector> = {};
       for (const name of outputNames) {
         const expr = node.exprs.get(name);
-        if (expr) {
+        if (expr instanceof ColumnExpr) {
+          // A plain copy: evaluating it would turn a timestamp into epoch-ms numbers.
+          fieldFor(input.schema, expr.name); // throws for an unknown column
+          cols[name] = input.getChild(expr.name) as Vector;
+        } else if (expr) {
           const values = evalRowwise(expr, input);
           const type = inferExprType(expr, input.schema);
           cols[name] = buildVector(values, type);
@@ -424,12 +429,16 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
       for (const field of leftTable.schema.fields as Field[]) {
         const desc = describeField(field);
-        const values = columnToArray(leftTable.getChild(field.name) as Vector, desc.dtype);
+        const values = storedColumnToArray(leftTable.getChild(field.name) as Vector, desc.dtype);
         let rightKeyValues: unknown[] | null = null;
+        let rightDesc = desc;
         if (keys.includes(field.name)) {
           const rField = (rightTable.schema.fields as Field[]).find((f) => f.name === field.name);
           const rVec = rField ? (rightTable.getChild(field.name) as Vector) : null;
-          rightKeyValues = rVec && rField ? columnToArray(rVec, describeField(rField).dtype) : null;
+          if (rVec && rField) {
+            rightDesc = describeField(rField);
+            rightKeyValues = storedColumnToArray(rVec, rightDesc.dtype);
+          }
         }
         const gathered: unknown[] = new Array(rowCount);
         for (let r = 0; r < rowCount; r++) {
@@ -438,7 +447,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
             gathered[r] = values[li];
           } else if (rightKeyValues) {
             const rj = rightIdx[r];
-            gathered[r] = rj === null || rj === undefined ? null : rightKeyValues[rj];
+            gathered[r] = rj === null || rj === undefined ? null : rightKeyAsLeft(rightKeyValues[rj], rightDesc, desc);
           } else {
             gathered[r] = null;
           }
@@ -450,7 +459,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         if (keys.includes(field.name)) continue;
         const outName = leftNames.has(field.name) ? field.name + suffix : field.name;
         const desc = describeField(field);
-        const values = columnToArray(rightTable.getChild(field.name) as Vector, desc.dtype);
+        const values = storedColumnToArray(rightTable.getChild(field.name) as Vector, desc.dtype);
         const gathered: unknown[] = new Array(rowCount);
         for (let r = 0; r < rowCount; r++) {
           const rj = rightIdx[r];

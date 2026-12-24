@@ -99,6 +99,10 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
   `timestamp[us]` or `[ns]` predicate silently loses sub-ms precision. `fn.month` uses
   the UTC calendar, ignoring tz metadata. (Sorting, grouping and joining on
   a `timestamp_ns` column do compare exact values.)
+- **Join keys of different types:** the key column of a `right` or `outer` join
+  has the left frame's type, and a key only the right frame has is converted
+  to it exactly (`timestamp_us` 7 is `timestamp_ns` 7000). A key that type
+  cannot hold throws a `RangeError` naming the column and both types.
 - **Dates are day counts in expressions too:** `col("d").gte(19783)`.
   Comparing a `date32` column with a timestamp column compares days with
   milliseconds; nothing converts for you. `fn.month` accepts both.

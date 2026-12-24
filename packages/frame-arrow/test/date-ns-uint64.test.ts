@@ -21,6 +21,7 @@ import {
   Struct,
   Table,
   TimestampMicrosecond,
+  TimestampMillisecond,
   TimestampNanosecond,
   TimestampSecond,
   Uint64,
@@ -29,6 +30,7 @@ import {
   vectorFromArray,
 } from "apache-arrow";
 import { col, fn, Frame, lit, UnsupportedTypeError } from "../src/index.ts";
+import { timestampExactAt } from "../src/access.ts";
 import { arrowTypeFor, describeField, dtypeLabel } from "../src/dtype.ts";
 import { dateVector, PYARROW_SKIP_REASON, PYTHON, runPyarrowJson, timestampVector } from "./helpers.ts";
 
@@ -191,6 +193,72 @@ test("one nesting level down: list and struct cells hold the same values and sur
   assert.deepEqual(frame.slice(1, 4).getSeries("list").toArray(), lists.slice(1));
   assert.deepEqual(frame.slice(1, 4).getSeries("struct").toArray(), structs.slice(1));
   assert.deepEqual(Frame.fromIPC(reversed.concat(frame).toIPC()).getSeries("struct").toArray(), [...[...structs].reverse(), ...structs]);
+});
+
+test("a timestamp_ms/us nested in a struct or list survives every rebuild exactly", () => {
+  const us = [1700000000123456n, null, -1n, 2n ** 62n + 1n]; // the last one has no exact millisecond float
+  const ms = [1700000000123n, -1n, null, 0n];
+  const micros = timestampVector(us, new TimestampMicrosecond("UTC"));
+  const structOf = (fields: Record<string, Vector>) =>
+    new Vector([
+      makeData({
+        type: new Struct(Object.entries(fields).map(([name, v]) => new Field(name, v.type, true))),
+        length: 4,
+        nullCount: 0,
+        children: Object.values(fields).map((v) => v.data[0]),
+      } as never),
+    ]);
+  const list = new Vector([
+    makeData({
+      type: new List(new Field("item", micros.type, true)),
+      length: 4,
+      nullCount: 0,
+      valueOffsets: new Int32Array([0, 1, 2, 2, 4]),
+      child: micros.data[0],
+    } as never),
+  ]);
+  const frame = Frame.fromArrow(
+    new Table({
+      i: vectorFromArray([0, 1, 2, 3], new Int32()),
+      dated: structOf({ d: dateVector([DAY, null, -1, 0]), us: micros }),
+      plain: structOf({ name: vectorFromArray(["a", "b", "c", "d"], new Utf8()), us: micros, ms: timestampVector(ms, new TimestampMillisecond(null)) }),
+      list,
+    } as never),
+  );
+  const child = (f: Frame, column: string, name: string) => {
+    const v = f.toArrow().getChild(column)?.getChild(name) as Vector;
+    return Array.from({ length: v.length }, (_, i) => timestampExactAt(v, i));
+  };
+  const rebuilds: Record<string, Frame> = {
+    filter: frame.filter(col("i").gte(0)),
+    sortBy: frame.sortBy("i"),
+    join: frame.join(frame.select("i"), { on: "i" }),
+  };
+  for (const [name, rebuilt] of Object.entries(rebuilds)) {
+    const out = rebuilt.collect();
+    assert.deepEqual(child(out, "dated", "us"), us, name);
+    assert.deepEqual(child(out, "plain", "us"), us, name);
+    assert.deepEqual(child(out, "plain", "ms"), ms, name);
+    for (const c of ["dated", "plain", "list"]) assert.deepEqual(out.getSeries(c).toArray(), frame.getSeries(c).toArray(), `${name} ${c}`);
+    const items = (out.toArrow().getChild("list") as Vector).data[0]?.children[0]?.values as BigInt64Array;
+    assert.deepEqual([items[0], items[2], items[3]], [us[0], us[2], us[3]], name);
+  }
+  // a cell as toArray() reads it (epoch milliseconds) is accepted too
+  const cells = frame.slice(0, 3).getSeries("dated");
+  assert.deepEqual(cells.fillNull({ d: 0, us: 0 }).toArray(), cells.toArray());
+  // and no surviving row at all
+  const none = frame.filter(lit(false)).collect();
+  assert.deepEqual([none.length, none.getSeries("dated").toArray(), none.getSeries("plain").toArray(), none.getSeries("list").toArray()], [0, [], [], []]);
+});
+
+test("withColumns() copies a timestamp column exactly", () => {
+  for (const type of [new TimestampMillisecond(null), new TimestampMicrosecond("UTC"), new TimestampNanosecond(null)]) {
+    const frame = Frame.fromArrow(new Table({ k: timestampVector([NS, null, -1n], type) }));
+    const out = frame.withColumns({ z: col("k") });
+    assert.deepEqual(out.getSeries("z").toArray(), [NS, null, -1n]);
+    assert.deepEqual(out.schema.map((f) => f.dtype), [out.schema[0]?.dtype, out.schema[0]?.dtype]);
+  }
+  assert.throws(() => sample().withColumns({ z: col("nope") }).toRows(), /no such column "nope"/);
 });
 
 // ---- expressions, casts, tensors, CSV -----------------------------------------------------------------
