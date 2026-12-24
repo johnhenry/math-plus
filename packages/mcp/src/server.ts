@@ -27,15 +27,14 @@ import { Symbolic } from "@johnhenry/math";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
 import {
   MAX_EVAL_WORK,
-  MAX_INTEGRAL_WORK,
   MAX_LINALG_DIM,
   MAX_SOLVE_DIM,
   MAX_SYSTEM_SIZE,
   MAX_TAYLOR_ORDER,
-  iterationWork,
+  limitWork,
 } from "./guards.ts";
 import { checkedSolve, requireSquare } from "./linalg.ts";
-import { asZeroEquals, type Request } from "./compute.ts";
+import type { Request } from "./compute.ts";
 import { runCompute } from "./sandbox.ts";
 
 /** Upper bound on total elements accepted by the numeric tools -- an agent
@@ -68,14 +67,6 @@ function err(e: unknown): ToolResult {
  * by these same tools) and LaTeX (renderable). */
 function exprOut(expr: Parameters<typeof Symbolic.toString>[0]): { text: string; latex: string } {
   return { text: Symbolic.toString(expr), latex: Symbolic.toLatex(expr) };
-}
-
-/** Refuses a `sum`/`product` the engine would run term by term for longer than `max` iterations (the one runaway loop in the original tools; see guards.ts). */
-function limitWork(expression: string, max: number, verb: string, variables: Record<string, number> = {}): void {
-  const work = iterationWork(Symbolic.parse(expression), variables);
-  if (work > max) {
-    throw new Error(`${verb} this would run a sum or product for about ${work.toExponential(1)} iterations; the limit is ${max.toExponential(0)}. Shorten the range or sum it by hand`);
-  }
 }
 
 function toNumberMatrix(rows: number[][], what: string): Tensor {
@@ -230,13 +221,7 @@ export function registerMathTools(server: McpServer): void {
       outputSchema: exprResult,
       annotations: READ_ONLY,
     },
-    ({ expression }) => {
-      try {
-        return ok(exprOut(Symbolic.simplify(expression))) as never;
-      } catch (e) {
-        return err(e);
-      }
-    },
+    async ({ expression }) => guarded({ tool: "symbolic_simplify", expression }),
   );
 
   server.registerTool(
@@ -247,13 +232,7 @@ export function registerMathTools(server: McpServer): void {
       outputSchema: exprResult,
       annotations: READ_ONLY,
     },
-    ({ expression, variable }) => {
-      try {
-        return ok(exprOut(Symbolic.differentiate(expression, variable))) as never;
-      } catch (e) {
-        return err(e);
-      }
-    },
+    async ({ expression, variable }) => guarded({ tool: "symbolic_differentiate", expression, variable }),
   );
 
   server.registerTool(
@@ -270,20 +249,8 @@ export function registerMathTools(server: McpServer): void {
       // No outputSchema: the shape depends on the arguments ({text, latex} indefinite, {value} definite).
       annotations: READ_ONLY,
     },
-    ({ expression, variable, lower, upper }) => {
-      try {
-        if (lower !== undefined !== (upper !== undefined)) {
-          throw new Error("provide both lower and upper for a definite integral, or neither");
-        }
-        if (lower !== undefined && upper !== undefined) {
-          limitWork(expression, MAX_INTEGRAL_WORK, "integrating");
-          return ok({ value: Symbolic.integrateDefinite(expression, lower, upper, variable) });
-        }
-        return ok(exprOut(Symbolic.integrate(expression, variable)));
-      } catch (e) {
-        return err(e);
-      }
-    },
+    async ({ expression, variable, lower, upper }) =>
+      guarded({ tool: "symbolic_integrate", expression, variable, ...(lower === undefined ? {} : { lower }), ...(upper === undefined ? {} : { upper }) }),
   );
 
   server.registerTool(
@@ -295,14 +262,7 @@ export function registerMathTools(server: McpServer): void {
       outputSchema: z.object({ solutions: z.array(exprResult) }),
       annotations: READ_ONLY,
     },
-    ({ expression, variable }) => {
-      try {
-        const solutions = Symbolic.solve(asZeroEquals(expression), variable);
-        return ok({ solutions: solutions.map(exprOut) }) as never;
-      } catch (e) {
-        return err(e);
-      }
-    },
+    async ({ expression, variable }) => guarded({ tool: "symbolic_solve", expression, variable }),
   );
 
   server.registerTool(
@@ -523,7 +483,7 @@ export function registerMathTools(server: McpServer): void {
   );
 }
 
-/** Run a 0.3.0 tool's request through the guards and the sandbox, shaping the outcome as a tool result. */
+/** Run a request through the static checks and the sandbox, shaping the outcome as a tool result. */
 async function guarded(req: Request): Promise<never> {
   try {
     return ok(await runCompute(req)) as never;

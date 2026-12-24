@@ -90,13 +90,16 @@ numbers above roughly `1e10`. `linalg_solve` additionally checks the backward er
   browser bundle, where only the static checks apply). The worker is created per call and discarded.
   At most 4 workers run at once (up to 64 more calls wait, then calls are refused as busy); if a worker cannot start
   at all (for example the package was bundled without its `worker.js`) that call runs inline, with the static checks only.
+- **`symbolic_simplify`, `symbolic_differentiate`, `symbolic_integrate` and `symbolic_solve` run in the same worker**,
+  so an expression that is slow to work on (a power tower `x^x^x^...` of a few hundred terms used to keep the server
+  busy for minutes) stops with an `isError` result after 5 s or 256 MB and never blocks other calls. Each call pays
+  for a worker start, and can get the busy error described above. These tools have no size checks, so where no worker
+  is available they are not bounded.
   The nine original tools keep their original behaviour, results and messages for every input they accepted before,
-  with three exceptions that bound a loop run on the main thread: `symbolic_evaluate` refuses a `sum`/`product`
+  with three exceptions that bound a term-by-term loop: `symbolic_evaluate` refuses a `sum`/`product`
   that would run more than 5,000,000 iterations (it used to run for as long as asked: 1e8 took 12 s), definite
   `symbolic_integrate` more than 20,000 (the engine evaluates the integrand about 1,500 times), and `linalg_solve`
-  a system over 500 x 500 (1000 x 1000 blocked the server for about 14 s). Other original-tool inputs are not
-  size-checked and can still be slow: for example a power tower such as `x^x^x^...` of a few hundred terms
-  keeps `symbolic_differentiate`, `symbolic_integrate` and `symbolic_solve` busy for minutes.
+  a system over 500 x 500 (1000 x 1000 blocked the server for about 14 s), plus the 5 s / 256 MB limit above.
 - Tool failures return MCP `isError` results with the underlying message —
   never protocol-level exceptions.
 

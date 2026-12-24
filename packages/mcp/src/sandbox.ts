@@ -7,7 +7,7 @@
  * request runs in a fresh worker that is terminated after {@link computeTimeoutMs} (default 5000 ms) or when it
  * exceeds {@link WORKER_MEMORY_MB} of old-space; the server itself is never blocked or killed. Elsewhere (a
  * browser bundle, JSR over https, a worker that cannot start) the request runs inline, protected only by the
- * static guards in `guards.ts`. The worker module is looked up lazily through `process.getBuiltinModule`, so
+ * static guards in `guards.ts` (which the original simplify, differentiate, integrate and solve do not have). The worker module is looked up lazily through `process.getBuiltinModule`, so
  * importing this file never pulls a Node builtin into a browser bundle.
  *
  * At most {@link MAX_WORKERS} workers run at once (each may use {@link WORKER_MEMORY_MB} MB); further calls wait in a
