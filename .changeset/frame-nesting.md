@@ -9,4 +9,4 @@ A `FieldDescriptor` for a list has a new field `item`, the full description of t
 
 **Breaking:** `itemDType` can now be `"list"` or `"struct"`, so code that lists its values needs new cases.
 
-**Breaking:** a Parquet STRUCT with a repeated field that is not in a LIST group now throws `UnsupportedParquetTypeError`; it was typed as if it were not repeated.
+**Breaking:** a Parquet STRUCT with a repeated field that is not in a LIST group now throws `UnsupportedParquetTypeError`; it was typed as if it were not repeated. To read the rest of such a file, leave the column out with `columns`.

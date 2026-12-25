@@ -95,6 +95,10 @@ of entry points by design (deviation from issue #20's sketch, documented).
   own `filter`, which compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
+- **Nulls in a `filter`:** `$gt`, `$gte`, `$lt` and `$lte` never match a null.
+  `$not` and `$nor` around them do: `{ a: { $not: { $gte: 0 } } }` also returns
+  the rows where `a` is null, unlike SQL, pyarrow and the Frame's own `filter`.
+  Add `{ a: { $ne: null } }` with `$and` to leave them out.
 - **Files with different columns or types:** `scanParquet` and
   `scanParquetLazy` throw when the files do not have the same columns with the
   same types, also when nothing uses the columns that differ. The error names
