@@ -16,9 +16,9 @@
  * type inference -- same sharp-edge-#4 rule every other column-construction
  * path in this package follows).
  */
-import { Bool, Float64, Int64, Utf8 } from "apache-arrow";
+import { Bool, Float64, Int64, type Table, Utf8, type Vector } from "apache-arrow";
 import { firstRepeated, refuseRepeatedNames } from "./plan-names.ts";
-import { buildVector } from "./vector-build.ts";
+import { buildVector, tableOf } from "./vector-build.ts";
 
 export interface FromCsvOptions {
   /** The column names, one for every column of the file. They replace the ones in the header row, which is still skipped. */
@@ -216,15 +216,15 @@ function arrowTypeForInferred(dtype: InferredDType) {
   }
 }
 
-/** `{name -> Vector}` columns for a `new Table(cols)` call, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
-export function parseCsvToColumns(text: string, options: FromCsvOptions = {}): Record<string, ReturnType<typeof buildVector>> {
+/** The table of a CSV text, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
+export function parseCsvToTable(text: string, options: FromCsvOptions = {}): Table {
   const { names, rows } = readRecords(text, options);
-  const cols: Record<string, ReturnType<typeof buildVector>> = {};
+  const cols = new Map<string, Vector>();
   names.forEach((name, columnIndex) => {
     const cells = rows.map((row) => row[columnIndex] ?? "");
     const dtype = inferColumnDType(cells);
     const values = cells.map((cell) => cellToTypedValue(cell, dtype));
-    cols[name] = buildVector(values, arrowTypeForInferred(dtype));
+    cols.set(name, buildVector(values, arrowTypeForInferred(dtype)));
   });
-  return cols;
+  return tableOf(cols, rows.length);
 }

@@ -20,7 +20,7 @@
  * everything else (select/drop/rename/withColumns/filter/sortBy/limit/
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
-import { type DataType, type Field, Schema, Table, type Vector } from "apache-arrow";
+import { type DataType, type Field, Schema, type Table, type Vector } from "apache-arrow";
 import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
@@ -145,10 +145,10 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
     case "rename": {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const name of input.schema.names as string[]) {
         const outName = renamed(node.mapping, name);
-        cols[outName] = input.getChild(name) as Vector;
+        cols.set(outName, input.getChild(name) as Vector);
       }
       return tableOf(cols, input.numRows);
     }
@@ -157,21 +157,21 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
       const outputNames = wanted === "all" ? planColumnNames(node) : [...wanted];
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const name of outputNames) {
         const expr = node.exprs.get(name);
         if (expr instanceof ColumnExpr) {
           // A plain copy: evaluating it would turn a timestamp into epoch-ms numbers.
           fieldFor(input.schema, expr.name); // throws for an unknown column
-          cols[name] = input.getChild(expr.name) as Vector;
+          cols.set(name, input.getChild(expr.name) as Vector);
         } else if (expr) {
           const values = evalRowwise(expr, input);
           const type = inferExprType(expr, input.schema);
-          cols[name] = buildVector(values, type);
+          cols.set(name, buildVector(values, type));
         } else {
           const v = input.getChild(name);
           if (!v) throw new Error(`withColumns: no such passthrough column "${name}"`);
-          cols[name] = v;
+          cols.set(name, v);
         }
       }
       return tableOf(cols, input.numRows);
@@ -249,18 +249,18 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
       const isMap = isFillMap(node.value);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const field of input.schema.fields as Field[]) {
         const name = field.name;
         const vector = input.getChild(name) as Vector;
         const fillValue = !isMap ? node.value : Object.hasOwn(node.value as object, name) ? (node.value as Record<string, unknown>)[name] : undefined;
         if (fillValue === undefined) {
-          cols[name] = vector;
+          cols.set(name, vector);
           continue;
         }
         const desc = describeField(field);
         const values = columnToArray(vector, desc.dtype).map((v) => (v === null ? fillValue : v));
-        cols[name] = buildVector(values, field.type);
+        cols.set(name, buildVector(values, field.type));
       }
       return tableOf(cols, input.numRows);
     }
@@ -301,29 +301,19 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         aggValueArrays.set(name, aggregateInput(expr, input));
       }
 
-      const aggCols: Record<string, unknown[]> = {};
-      for (const name of wantedAggNames) aggCols[name] = [];
-
-      for (const idxs of groups.values()) {
-        for (const name of wantedAggNames) {
-          const expr = node.aggs.get(name) as AggExpr;
-          const values = aggValueArrays.get(name) ?? null;
-          (aggCols[name] as unknown[]).push(reduceGroup(expr.op, values, idxs));
-        }
-      }
-
-      const vectors: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       const firstRows = [...groups.values()].map((rows) => rows[0] as number);
       node.keys.forEach((k, ki) => {
         const { type, values } = keyColumns[ki] as (typeof keyColumns)[number];
-        vectors[k] = buildVector(firstRows.map((i) => values[i]), type);
+        cols.set(k, buildVector(firstRows.map((i) => values[i]), type));
       });
       for (const name of wantedAggNames) {
         const expr = node.aggs.get(name) as AggExpr;
-        const type = inferExprType(expr, input.schema);
-        vectors[name] = buildVector(aggCols[name] as unknown[], type);
+        const values = aggValueArrays.get(name) ?? null;
+        const reduced = [...groups.values()].map((rows) => reduceGroup(expr.op, values, rows));
+        cols.set(name, buildVector(reduced, inferExprType(expr, input.schema)));
       }
-      return new Table(vectors);
+      return tableOf(cols, groups.size);
     }
 
     case "join": {
@@ -407,7 +397,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
       const rowCount = leftIdx.length;
       const leftNames = new Set(leftTable.schema.names as string[]);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
 
       for (const field of leftTable.schema.fields as Field[]) {
         const desc = describeField(field);
@@ -433,7 +423,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
             gathered[r] = null;
           }
         }
-        cols[field.name] = buildVector(gathered, field.type);
+        cols.set(field.name, buildVector(gathered, field.type));
       }
 
       for (const field of rightTable.schema.fields as Field[]) {
@@ -445,10 +435,10 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
           const rj = rightIdx[r];
           gathered[r] = rj === null || rj === undefined ? null : values[rj];
         }
-        cols[outName] = buildVector(gathered, field.type);
+        cols.set(outName, buildVector(gathered, field.type));
       }
 
-      const joined = new Table(cols);
+      const joined = tableOf(cols, rowCount);
       return wanted === "all" ? joined : joined.select([...wanted]);
     }
 

@@ -13,11 +13,12 @@
  *   already hands back exact BigInt epoch values for timestamp columns (see
  *   read.ts), so no precision is lost feeding them straight into this path.
  * - DATE columns arrive as day counts and are built from an `Int32Array`,
- *   because Arrow's date builder expects milliseconds. A list or struct that
- *   holds a DATE, a timestamp or another list or struct is assembled from
- *   children built the same way, and so is every map.
+ *   because Arrow's date builder expects milliseconds. A list that holds a
+ *   DATE, a timestamp or a list or struct is assembled from children built the
+ *   same way, and so is every map and struct: Arrow's struct builder reads a
+ *   field such as "constructor" from the prototype of a cell.
  */
-import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
+import { DataType, Field, makeData, Null, RecordBatch, Schema, Struct, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
 const needsOwnBuild = (type: DataType): boolean =>
@@ -42,7 +43,7 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
     return new Vector([makeData({ type, length: values.length, ...validity(values), data: new Uint32Array(data.buffer) } as never)]);
   }
   if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
-  if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
+  if (DataType.isStruct(type)) return buildStructVector(values, type);
   if (DataType.isMap(type)) return buildMapVector(values as readonly ([unknown, unknown][] | null)[], type);
   return vectorFromArray(values as never[], type as never);
 }
@@ -90,7 +91,7 @@ function buildStructVector(values: readonly unknown[], type: DataType): Vector {
   const children = (type.children as Field[]).map(
     (f) =>
       buildVector(
-        values.map((v) => (v as Record<string, unknown> | null | undefined)?.[f.name] ?? null),
+        values.map((v) => fieldOf(v, f.name)),
         f.type,
       ).data[0],
   );
@@ -107,4 +108,24 @@ function buildMapVector(values: readonly ([unknown, unknown][] | null | undefine
   const children = (entries.children as Field[]).map((f, k) => buildVector(pairs.map((pair) => pair[k] ?? null), f.type).data[0]);
   const child = makeData({ type: entries, length: pairs.length, nullCount: 0, children } as never);
   return new Vector([makeData({ type, length: values.length, ...validity(values), valueOffsets, child } as never)]);
+}
+
+// The two below are the same as in frame-arrow, which does not export them.
+
+/** The field `key` of a struct cell, or null when the cell does not have it. */
+export function fieldOf(cell: unknown, key: string): unknown {
+  if (cell === null || cell === undefined || (key in Object.prototype && !Object.hasOwn(cell as object, key))) return null;
+  return (cell as Record<string, unknown>)[key] ?? null;
+}
+
+/** A table of `cols`, which all have `numRows` rows, in the order of the map. `new Table({ name: vector })` would lose a
+ * column called `__proto__` and put names such as "1" first (issue #240). */
+export function tableOf(cols: ReadonlyMap<string, Vector>, numRows: number): Table {
+  // `new Table({})` has no rows, but a frame whose own columns are all unused still has its rows: a constant or a count
+  // needs to know how many (issue #215).
+  if (cols.size === 0) return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
+  const schema = new Schema([...cols].map(([name, vector]) => new Field(name, vector.type, vector.nullable)));
+  if (numRows > 0) return new Table(schema, Object.fromEntries([...cols.values()].map((vector, i) => [`column ${i}`, vector])) as never);
+  const children = [...cols.values()].map((vector) => vector.data[0]);
+  return new Table(schema, [new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: 0, nullCount: 0, children } as never) as never)]);
 }

@@ -54,7 +54,7 @@
  * filter+projection+conversion in one straightforward, correct pass rather
  * than reimplementing hyparquet's own row assembly for the onChunk path.
  */
-import { DataType, type Field, makeData, Null, Table, Vector } from "apache-arrow";
+import { DataType, type Field, type Vector } from "apache-arrow";
 import {
   asyncBufferFromFile,
   type AsyncBuffer,
@@ -70,7 +70,7 @@ import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
-import { buildVector } from "./vector-build.ts";
+import { buildVector, tableOf } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
 const utf8Decoder = new TextDecoder();
@@ -98,6 +98,35 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   return { ...metadata, schema };
 }
 
+/** The name that stands for a column or field called `__proto__` while hyparquet reads: it collects the values in plain
+ * objects, which cannot hold that name (issue #240). No column or field of the file has this name already. */
+function standInFor(metadata: FileMetaData): (name: string) => string {
+  let standIn = "proto";
+  while (metadata.schema.some((e) => e.name === standIn)) standIn += "_";
+  return (name) => (name === "__proto__" ? standIn : name);
+}
+
+function withNames(metadata: FileMetaData, nameOf: (name: string) => string): FileMetaData {
+  if (!metadata.schema.some((e) => nameOf(e.name) !== e.name)) return metadata;
+  return {
+    ...metadata,
+    schema: metadata.schema.map((e) => ({ ...e, name: nameOf(e.name) })),
+    row_groups: metadata.row_groups.map((group) => ({
+      ...group,
+      columns: group.columns.map((c) => ({ ...c, meta_data: c.meta_data && { ...c.meta_data, path_in_schema: c.meta_data.path_in_schema.map(nameOf) } })),
+    })),
+  };
+}
+
+function filterWithNames(filter: ParquetQueryFilter, nameOf: (name: string) => string): ParquetQueryFilter {
+  return Object.fromEntries(
+    Object.entries(filter).map(([key, value]) => [
+      key.split(".").map(nameOf).join("."),
+      ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.map((f) => filterWithNames(f, nameOf)) : value,
+    ]),
+  ) as ParquetQueryFilter;
+}
+
 /** The top-level columns a hyparquet filter reads. */
 function filterColumns(filter: ParquetQueryFilter): string[] {
   return Object.entries(filter).flatMap(([key, value]) =>
@@ -107,10 +136,12 @@ function filterColumns(filter: ParquetQueryFilter): string[] {
 
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
 
+const holdsProto = (type: DataType): boolean => (type.children ?? []).some((f: Field) => f.name === "__proto__" || holdsProto(f.type));
+
 /** `value`, a cell of type `type` as hyparquet assembled it from {@link withoutAnnotations}'s schema, with every map in
- * it as `[key, value]` pairs and every decimal as its unscaled integer. */
-function fromStored(value: unknown, type: DataType): unknown {
-  if (value === null || value === undefined || !holdsAnnotated(type)) return value;
+ * it as `[key, value]` pairs, every decimal as its unscaled integer and every field under its own name. */
+function fromStored(value: unknown, type: DataType, nameOf: (name: string) => string): unknown {
+  if (value === null || value === undefined || !(holdsAnnotated(type) || holdsProto(type))) return value;
   if (DataType.isDecimal(type)) {
     const unscaled =
       value instanceof Uint8Array
@@ -122,16 +153,16 @@ function fromStored(value: unknown, type: DataType): unknown {
     }
     return unscaled;
   }
-  if (DataType.isList(type)) return (value as unknown[]).map((v) => fromStored(v, (type.children[0] as Field).type));
+  if (DataType.isList(type)) return (value as unknown[]).map((v) => fromStored(v, (type.children[0] as Field).type, nameOf));
   if (DataType.isStruct(type)) {
     const cell = value as Record<string, unknown>;
-    return Object.fromEntries((type.children as Field[]).map((f) => [f.name, fromStored(cell[f.name], f.type)]));
+    return Object.fromEntries((type.children as Field[]).map((f) => [f.name, fromStored(cell[nameOf(f.name)], f.type, nameOf)]));
   }
   const [keyField, valueField] = ((type.children[0] as Field).type as DataType).children as [Field, Field];
   const [entries] = Object.values(value as Record<string, Record<string, unknown>[]>); // the only child of the MAP group
   return (entries ?? []).map((entry) => {
     const [key, item] = Object.values(entry);
-    return [fromStored(key, keyField.type), fromStored(item, valueField.type)];
+    return [fromStored(key, keyField.type, nameOf), fromStored(item, valueField.type, nameOf)];
   });
 }
 
@@ -209,41 +240,35 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     throw new Error(`readParquet: \`filter\` cannot be used on column "${refused}", which holds a map or a decimal; read it and filter the rows instead`);
   }
 
+  const nameOf = standInFor(metadata);
   const rows = (await parquetReadObjects({
     file,
-    metadata: withoutAnnotations(metadata, tree, annotated),
+    metadata: withNames(withoutAnnotations(metadata, tree, annotated), nameOf),
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
-    columns: options.columns ? [...options.columns] : undefined,
-    filter: options.filter && withoutNullMatches(options.filter),
+    columns: options.columns?.map(nameOf),
+    filter: options.filter && filterWithNames(withoutNullMatches(options.filter), nameOf),
   })) as Record<string, unknown>[];
 
-  const vectors: Record<string, ReturnType<typeof buildVector>> = {};
+  const vectors = new Map<string, Vector>();
   for (const col of columnSchemas) {
     const type = arrowTypeFor(col);
     const n = rows.length;
     const values: unknown[] = new Array(n);
     try {
       for (let i = 0; i < n; i++) {
-        const v = rows[i]?.[col.name];
+        const v = rows[i]?.[nameOf(col.name)];
         // Normalize hyparquet's undefined-for-null quirk (upstream #168, seen on
         // optional nested fields; guarded here unconditionally, cheaply, for any
         // column) before it ever reaches Arrow vector construction.
-        values[i] = v === undefined ? null : fromStored(v, type);
+        values[i] = v === undefined ? null : fromStored(v, type, nameOf);
       }
     } catch (e) {
       throw new RangeError(`readParquet: column "${col.name}": ${(e as Error).message}`, { cause: e });
     }
-    vectors[col.name] = buildVector(values, type);
+    vectors.set(col.name, buildVector(values, type));
   }
-  if (columnSchemas.length === 0) return Frame.fromArrow(rowsOnly(options.filter ? rows.length : Number(metadata.num_rows)));
-  return Frame.fromArrow(new Table(vectors));
-}
-
-/** A table without columns that still has `numRows` rows (`new Table({})` has none): a constant or a count that a lazy
- * frame adds needs to know how many. */
-function rowsOnly(numRows: number): Table {
-  return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
+  return Frame.fromArrow(tableOf(vectors, columnSchemas.length > 0 || options.filter ? rows.length : Number(metadata.num_rows)));
 }
 
 /** Read a local Parquet file into a Frame, with genuine columns/filter pushdown. */

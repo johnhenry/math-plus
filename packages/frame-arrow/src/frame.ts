@@ -6,7 +6,8 @@
 import { type Field, Schema, Table, tableFromIPC, tableToIPC, type Vector } from "apache-arrow";
 import { columnToArray } from "./access.ts";
 import { tableToCSV } from "./csv.ts";
-import { type FromCsvOptions, parseCsvToColumns } from "./csv-read.ts";
+import { setKey } from "./keys.ts";
+import { type FromCsvOptions, parseCsvToTable } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
@@ -73,7 +74,7 @@ export class Frame {
    * header row, so that its first row is data, pass `hasHeader: false` too.
    */
   static fromCSV(text: string, options: FromCsvOptions = {}): Frame {
-    return Frame.fromArrow(new Table(parseCsvToColumns(text, options)));
+    return Frame.fromArrow(parseCsvToTable(text, options));
   }
 
   /**
@@ -232,7 +233,7 @@ export class Frame {
     const rows: Record<string, unknown>[] = new Array(table.numRows);
     for (let i = 0; i < table.numRows; i++) {
       const row: Record<string, unknown> = {};
-      for (const c of columns) row[c.name] = c.values[i];
+      for (const c of columns) setKey(row, c.name, c.values[i]);
       rows[i] = row;
     }
     return rows;
@@ -253,7 +254,7 @@ export class Frame {
     const table = this.materialize();
     const out: Record<string, number> = {};
     for (const name of table.schema.names as string[]) {
-      out[name] = (table.getChild(name) as Vector).nullCount;
+      setKey(out, name, (table.getChild(name) as Vector).nullCount);
     }
     return out;
   }

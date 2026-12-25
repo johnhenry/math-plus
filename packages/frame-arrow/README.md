@@ -115,6 +115,8 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
   `sortBy`, `dropNull`, `groupBy` and `join` throw for a column that does not
   exist. To drop a column that may be missing:
   `frame.drop(...["tmp"].filter((name) => frame.columns.includes(name)))`.
+  Any text is a name, also `__proto__`: write `rename({ ["__proto__"]: "b" })`,
+  with the brackets, or JavaScript sets the prototype of the object.
 - **Nulls:** comparisons on null return null, so null rows never pass a
   filter. `sortBy` puts nulls last in *both* directions. `fn.count()` counts
   nulls; `sum`/`mean` skip them; `stddev` is sample (ddof=1). Null join keys

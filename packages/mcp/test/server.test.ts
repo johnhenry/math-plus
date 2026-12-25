@@ -137,6 +137,8 @@ test("tensor_pipeline rejects unknown ops with the closed-set message, as an isE
   const { raw } = await call(client, "tensor_pipeline", { data: [[1]], ops: [{ op: "evalJs" }] });
   assert.equal(raw.isError, true);
   assert.match(raw.content[0]?.text ?? "", /unknown op "evalJs"/);
+  const inherited = await call(client, "tensor_pipeline", { data: [[1]], ops: [{ op: "constructor" }] });
+  assert.match(inherited.raw.content[0]?.text ?? "", /unknown op "constructor"/);
   assert.match(raw.content[0]?.text ?? "", /closed op set/);
   await client.close();
 });

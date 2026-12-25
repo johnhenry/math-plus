@@ -299,14 +299,14 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   const codec = validateCodec(options.compression);
 
   const columnData: ColumnSource[] = [];
-  const schemaOverrides: Record<string, SchemaElement> = {};
-  const nestedSubtrees: Record<string, readonly SchemaElement[]> = {};
+  const schemaOverrides = Object.create(null) as Record<string, SchemaElement>; // a column may be called "constructor"
+  const nestedSubtrees = new Map<string, readonly SchemaElement[]>();
   for (const field of frame.schema) {
     const series = frame.getSeries(field.name);
     const { column, override, overrideSubtree } = planField(field, series);
     columnData.push(column);
     if (override) schemaOverrides[field.name] = override;
-    if (overrideSubtree) nestedSubtrees[field.name] = overrideSubtree;
+    if (overrideSubtree) nestedSubtrees.set(field.name, overrideSubtree);
   }
 
   let compressors: Compressors | undefined;
@@ -325,7 +325,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   // from ALL columns and rely entirely on the computed `schema`.
   let schema: SchemaElement[] | undefined;
   let writeColumnData = columnData;
-  const hasNested = Object.keys(nestedSubtrees).length > 0;
+  const hasNested = nestedSubtrees.size > 0;
   if (hasNested) {
     // schemaFromColumnData's schemaOverrides slot rejects nested overrides
     // outright (see this module's doc comment) — build the whole explicit
@@ -337,7 +337,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
     // duplicated here.
     const parts: SchemaElement[] = [];
     for (const col of columnData) {
-      const subtree = nestedSubtrees[col.name];
+      const subtree = nestedSubtrees.get(col.name);
       const override = schemaOverrides[col.name];
       if (subtree) {
         parts.push(...subtree);

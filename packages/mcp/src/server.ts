@@ -332,7 +332,7 @@ export function registerMathTools(server: McpServer): void {
       try {
         let t = toNumberMatrix(data, "data");
         for (const step of ops) {
-          const fn = PIPELINE_OPS[step.op];
+          const fn = Object.hasOwn(PIPELINE_OPS, step.op) ? PIPELINE_OPS[step.op] : undefined; // not "constructor"
           if (!fn) throw new Error(`unknown op "${step.op}" -- the closed op set is: ${Object.keys(PIPELINE_OPS).join(", ")}`);
           t = fn(t, step);
           if (t.size > MAX_ELEMENTS) throw new Error(`intermediate result exceeds the ${MAX_ELEMENTS}-element cap`);

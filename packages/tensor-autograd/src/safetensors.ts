@@ -49,9 +49,8 @@ export function stateDictFromSafetensors(
   options: StateDictReadOptions = {},
 ): Record<string, Tensor> {
   const file = readSafetensors(bytes);
-  const out: Record<string, Tensor> = {};
-  for (const [name, key] of stripPrefix(file.names(), options.prefix)) out[key] = toTensor(file, name);
-  return out;
+  // fromEntries: assigning to a tensor name such as "__proto__" would lose it (issue #240)
+  return Object.fromEntries(Array.from(stripPrefix(file.names(), options.prefix), ([name, key]) => [key, toTensor(file, name)]));
 }
 
 /**
@@ -66,9 +65,9 @@ export async function loadSafetensors(
 ): Promise<Record<string, Tensor>> {
   const file = await openSafetensors(source, options);
   try {
-    const out: Record<string, Tensor> = {};
-    for (const [name, key] of stripPrefix(file.names(), options.prefix)) out[key] = await readTensor(file, name);
-    return out;
+    const entries: [string, Tensor][] = [];
+    for (const [name, key] of stripPrefix(file.names(), options.prefix)) entries.push([key, await readTensor(file, name)]);
+    return Object.fromEntries(entries);
   } finally {
     await file.close();
   }
@@ -94,8 +93,7 @@ export function saveSafetensors(
   metadata: Readonly<Record<string, string>> = { format: "pt" },
 ): Uint8Array {
   const dict = isModule(moduleOrStateDict) ? moduleOrStateDict.stateDict() : moduleOrStateDict;
-  const inputs: Record<string, ReturnType<typeof fromTensor>> = {};
-  for (const [name, t] of Object.entries(dict)) inputs[name] = fromTensor(t);
+  const inputs = new Map(Object.entries(dict).map(([name, t]) => [name, fromTensor(t)]));
   return writeSafetensors(inputs, metadata);
 }
 
