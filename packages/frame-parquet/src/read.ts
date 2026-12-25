@@ -68,6 +68,7 @@ import {
 } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
+import { withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector } from "./vector-build.ts";
 
@@ -204,7 +205,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
     columns: options.columns ? [...options.columns] : undefined,
-    filter: options.filter,
+    filter: options.filter && withoutNullMatches(options.filter),
   })) as Record<string, unknown>[];
 
   const vectors: Record<string, ReturnType<typeof buildVector>> = {};
