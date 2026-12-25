@@ -1,5 +1,28 @@
 # @johnhenry/math-plus-adapter-math
 
+## 0.0.6
+
+### Patch Changes
+
+- 6fc125b: Accept the current releases of the sibling libraries: `@johnhenry/math` is now `^0.0.1 || ^0.4.0` (was `^0.0.1`, which only matched 0.0.1), and in `math-plus-data` `@johnhenry/iteration` is now `^0.0.0 || ^0.3.0`. On Node 26 or later, a fresh install gets math 0.4.0 and iteration 0.3.0, so `instanceof` works across a shared copy and tools such as `symbolic_simplify` include the newer math fixes. Both newer releases declare `engines.node >= 26`; the older alternative is kept for Node 24. An existing lockfile keeps the old copy until you update it.
+- Updated dependencies [30a8962]
+- Updated dependencies [916a4ee]
+- Updated dependencies [e6fdae5]
+- Updated dependencies [ea1edfb]
+- Updated dependencies [b3f9740]
+- Updated dependencies [9071b17]
+- Updated dependencies [959ad01]
+- Updated dependencies [259a4b4]
+- Updated dependencies [0901ae3]
+- Updated dependencies [c42cd2e]
+- Updated dependencies [024254d]
+- Updated dependencies [573175b]
+- Updated dependencies [a514926]
+- Updated dependencies [26ed8ed]
+- Updated dependencies [abdfd9d]
+  - @johnhenry/math-plus-tensor-core@0.2.2
+  - @johnhenry/math-plus-frame-arrow@0.1.0
+
 ## 0.0.5
 
 ### Patch Changes
