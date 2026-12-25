@@ -22,15 +22,8 @@ import {
   type FieldDescriptor,
 } from "./dtype.ts";
 import { Frame } from "./frame.ts";
-import { bigintSafeReplacer } from "./safe-json.ts";
+import { keyText } from "./join-key.ts";
 import { buildVector } from "./vector-build.ts";
-
-function groupKey(v: unknown): string {
-  if (v === null || v === undefined) return " null";
-  if (typeof v === "bigint") return `b:${v}`;
-  if (typeof v === "object") return `o:${JSON.stringify(v, bigintSafeReplacer)}`;
-  return `${typeof v}:${String(v)}`;
-}
 
 function convertScalar(value: unknown, from: DType, to: DType): unknown {
   if (value === null || value === undefined) return null;
@@ -140,7 +133,7 @@ export class Series<T = unknown> {
     const seen = new Set<string>();
     const out: (T | null)[] = [];
     for (const v of values) {
-      const key = groupKey(v);
+      const key = keyText(v, this.vector.type);
       if (!seen.has(key)) {
         seen.add(key);
         out.push(v);
@@ -154,7 +147,7 @@ export class Series<T = unknown> {
     const values = this.toArray();
     const counts = new Map<string, { value: unknown; count: number }>();
     for (const v of values) {
-      const key = groupKey(v);
+      const key = keyText(v, this.vector.type);
       const entry = counts.get(key);
       if (entry) entry.count++;
       else counts.set(key, { value: v, count: 1 });
