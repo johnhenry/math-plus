@@ -87,9 +87,17 @@ of entry points by design (deviation from issue #20's sketch, documented).
   compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
-- **Data page version 2.0:** nested columns in files written with it
-  (`data_page_version="2.0"` in pyarrow, not its default) often throw, above
-  all lists of structs. hyparquet cannot read them yet.
+- **Data page version 2.0:** nested columns in files that an older pyarrow
+  wrote with it (`data_page_version="2.0"`, not its default) often throw, above
+  all lists of structs: seen with pyarrow 21, not with 27. hyparquet cannot read
+  them yet.
+- **Nulls in a `filter`:** `$gt`, `$gte`, `$lt` and `$lte` never match a null.
+  `$not` and `$nor` around them do: `{ a: { $not: { $gte: 0 } } }` returns the
+  rows where `a` is null, unlike SQL, pyarrow and the Frame's own `filter`. Add
+  `{ a: { $ne: null } }` with `$and` to leave them out.
+- **Files with different columns or types:** `scanParquet` and
+  `scanParquetLazy` throw when the files do not have the same columns with the
+  same types. Ask for the columns they share with `columns`.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.

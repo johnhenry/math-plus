@@ -35,8 +35,8 @@
  * `readParquet`/`scanParquet` (which only type-map the requested `columns`,
  * so an unsupported column nobody asked for is never even inspected — see
  * schema.ts's own pruning-philosophy doc), `scanParquetLazy` must type-map
- * EVERY top-level column of every matched file to build that file's
- * `Schema` — so a file containing an unsupported column type (e.g. INT96)
+ * EVERY top-level column of every matched file (or every one in `columns`,
+ * when that is given) to build that file's `Schema` — so a file containing an unsupported column type (e.g. INT96)
  * makes `scanParquetLazy` throw `UnsupportedParquetTypeError` immediately,
  * even if that column is never in any later `.select()`. This is an
  * unavoidable consequence of `.schema`/`.columns` needing to describe every
@@ -69,10 +69,13 @@ export async function lazyParquetFrame(file: AsyncBuffer, options: ReadParquetOp
   const metadata = await parquetMetadataAsync(file, { parsers: READ_PARSERS, initialFetchSize: options.initialFetchSize });
   const tree = parquetSchema(metadata);
   const allNames = topLevelColumnNames(tree);
-  // Every top-level column is type-mapped here (not just `options.columns`)
-  // -- this module's own doc comment explains why that's unavoidable given
-  // Frame.fromLazySource's eager-schema requirement.
-  const columnSchemas = mapNamedColumns(tree, allNames);
+  const missing = options.columns?.find((name) => !allNames.includes(name));
+  if (missing !== undefined) {
+    throw new Error(`scanParquetLazy: no such column "${missing}" (available: ${allNames.join(", ")})`);
+  }
+  // Every column that the frame has is type-mapped here, also when nothing uses it later -- this module's own doc
+  // comment explains why that's unavoidable given Frame.fromLazySource's eager-schema requirement.
+  const columnSchemas = mapNamedColumns(tree, options.columns ?? allNames);
   const fields = columnSchemas.map((c) => new Field(c.name, arrowTypeFor(c), c.nullable));
   const schema = new Schema(fields);
 

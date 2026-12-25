@@ -25,6 +25,7 @@ import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
 import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
+import { concatSchema } from "./concat-schema.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
@@ -453,6 +454,8 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
     case "concat": {
       if (node.inputs.length === 0) throw new Error("Frame.concat: no frames given");
+      // The whole planned schema is checked, also the columns that nothing uses, as `.schema` does (issue #209).
+      const names = (planArrowSchema(node).names as string[]).filter((n) => wanted === "all" || wanted.has(n));
       const tables = node.inputs.map((n) => execute(n, wanted));
       // apache-arrow 21.2.0's Table.concat() breaks getChild() ("Vector
       // constructor expects an Array of Data instances") once ANY concatenated
@@ -462,12 +465,13 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       // Filter zero-row tables out before concatenating; if every input is
       // empty, return the first one as-is (still the right schema, nothing to
       // concat).
-      const nonEmpty = tables.filter((t) => t.numRows > 0);
-      if (nonEmpty.length === 0) return tables[0] as Table;
       // Table.concat() pairs columns by position, but a pruned input may return them in another order than its schema,
       // and groupBy also returns the keys that are not wanted.
-      const names = planColumnNames(node.inputs[0] as PlanNode).filter((n) => wanted === "all" || wanted.has(n));
-      const [first, ...rest] = nonEmpty.map((t) => t.select(names)) as [Table, ...Table[]];
+      const selected = tables.map((t) => t.select(names));
+      concatSchema(selected.map((t) => t.schema)); // a lazy source may return other types than it announced
+      const nonEmpty = selected.filter((t) => t.numRows > 0);
+      if (nonEmpty.length === 0) return selected[0] as Table;
+      const [first, ...rest] = nonEmpty as [Table, ...Table[]];
       return rest.length > 0 ? first.concat(...rest) : first;
     }
   }

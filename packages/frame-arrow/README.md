@@ -146,6 +146,13 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 - Arithmetic on a non-numeric column throws instead of writing NaN
   (issue #102). `Frame.concat` papers over apache-arrow's zero-row
   `Table.concat` breakage (issue #31).
+- **`concat` needs the same columns with the same types**, in any order; it
+  throws otherwise, also for a frame without rows and for a column that nothing
+  uses later. Types differ too when only the time zone, a decimal's digits, the
+  type inside a list, struct or map, or the order of a struct's fields differs.
+  Nothing is converted for you. To convert a numeric or text column first
+  (`Table` is apache-arrow's):
+  `Frame.fromArrow(frame.toArrow().assign(new Table({ v: frame.getSeries("v").cast("float64").toVector() })))`.
 
 ## Tests
 

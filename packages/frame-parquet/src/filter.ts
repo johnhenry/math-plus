@@ -1,4 +1,7 @@
-/** The `filter` option, made to treat null as SQL, pyarrow and the Frame's own `filter` do. */
+/**
+ * The `filter` option, made to leave out null in a comparison by order, as SQL, pyarrow and the Frame's own `filter` do.
+ * A negated one differs from them: `$not` and `$nor` return every row that does not match, and so the nulls too.
+ */
 import type { ParquetQueryFilter } from "hyparquet";
 
 const ORDER = ["$gt", "$gte", "$lt", "$lte"];

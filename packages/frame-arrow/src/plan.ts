@@ -80,6 +80,7 @@
  */
 import { Field, Schema, type Table } from "apache-arrow";
 import type { Expr } from "./expr.ts";
+import { concatSchema } from "./concat-schema.ts";
 import { inferExprType } from "./schema-infer.ts";
 
 /** Which columns a plan node's OUTPUT must supply — `"all"`, or an explicit set (used to prune everything upstream that isn't in it). */
@@ -232,19 +233,7 @@ export function planArrowSchema(node: PlanNode): Schema {
 
     case "concat": {
       if (node.inputs.length === 0) throw new Error("Frame.concat: no frames given");
-      const schemas = node.inputs.map((n) => planArrowSchema(n));
-      const first = schemas[0] as Schema;
-      for (let i = 1; i < schemas.length; i++) {
-        const s = schemas[i] as Schema;
-        const a = first.names as string[];
-        const b = s.names as string[];
-        if (a.length !== b.length || a.some((n) => !b.includes(n))) {
-          throw new Error(
-            `Frame.concat: schema mismatch — frame 0 has columns [${a.join(", ")}], frame ${i} has [${b.join(", ")}]`,
-          );
-        }
-      }
-      return first;
+      return concatSchema(node.inputs.map((n) => planArrowSchema(n)));
     }
   }
 }
