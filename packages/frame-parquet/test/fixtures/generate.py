@@ -188,3 +188,13 @@ for part in range(3):
     write(part_table, os.path.join("scan", f"part-{part}.parquet"), compression="snappy")
 
 print("done")
+
+# ---------------------------------------------------------------------------
+# summary.parquet — a summary file ("_metadata"): only a footer, whose column
+# chunks lie in another file (file_path) at offsets past the end of this one.
+# ---------------------------------------------------------------------------
+part = pa.BufferOutputStream()
+pq.write_table(pa.table({"a": pa.array(range(1000), pa.int64()), "b": pa.array(range(1000), pa.int64())}), part)
+footer = pq.read_metadata(pa.BufferReader(part.getvalue()))
+footer.set_file_path("part-0.parquet")
+footer.write_metadata_file(os.path.join(HERE, "summary.parquet"))

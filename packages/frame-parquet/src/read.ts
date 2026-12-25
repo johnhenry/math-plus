@@ -62,12 +62,12 @@ import {
   type SchemaTree,
   parquetMetadataAsync,
   parquetReadObjects,
-  parquetSchema,
   type ParquetParsers,
   type ParquetQueryFilter,
 } from "hyparquet";
 import { withoutCutText } from "./cut-text.ts";
 import { compressors } from "hyparquet-compressors";
+import { checkedSchema } from "./checked-schema.ts";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { filterWithNames, standInFor, withNames } from "./proto-name.ts";
 import { pathsOf, withoutNullMatches } from "./filter.ts";
@@ -197,7 +197,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     parsers: READ_PARSERS,
     initialFetchSize: options.initialFetchSize,
   });
-  const tree = parquetSchema(metadata);
+  const tree = checkedSchema(metadata, file.byteLength);
   const allNames = topLevelColumnNames(tree);
 
   let wantedNames = allNames;

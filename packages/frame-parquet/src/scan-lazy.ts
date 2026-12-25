@@ -50,7 +50,8 @@
  * pruning (columns/filter) is deferred+automatic here.
  */
 import { Field, Schema } from "apache-arrow";
-import { asyncBufferFromFile, parquetMetadataAsync, parquetSchema, type AsyncBuffer } from "hyparquet";
+import { asyncBufferFromFile, parquetMetadataAsync, type AsyncBuffer } from "hyparquet";
+import { checkedSchema } from "./checked-schema.ts";
 import { Frame, type Wanted } from "@johnhenry/math-plus-frame-arrow";
 import { READ_PARSERS, readParquetFile, type ReadParquetOptions } from "./read.ts";
 import { concatFiles, globSortedParquetPaths } from "./scan.ts";
@@ -67,7 +68,7 @@ export type ScanParquetLazyOptions = ReadParquetOptions;
  */
 export async function lazyParquetFrame(file: AsyncBuffer, options: ReadParquetOptions = {}): Promise<Frame> {
   const metadata = await parquetMetadataAsync(file, { parsers: READ_PARSERS, initialFetchSize: options.initialFetchSize });
-  const tree = parquetSchema(metadata);
+  const tree = checkedSchema(metadata, file.byteLength);
   const allNames = topLevelColumnNames(tree);
   const missing = options.columns?.find((name) => !allNames.includes(name));
   if (missing !== undefined) {
