@@ -92,3 +92,22 @@ test("concat pairs columns by name when its inputs are pruned (a sorted or filte
     }
   }
 });
+
+test("concat pairs columns by name when one input also returns a column that nobody asked for", () => {
+  const source = (a: number[], b: number[]) =>
+    Frame.fromArrow(new Table({ a: vectorFromArray(a, new Int32()), b: vectorFromArray(b, new Int32()) }));
+  // groupBy returns all its keys, also a pruned one; filter and sortBy return only the wanted columns
+  const grouped = (f: Frame) => f.groupBy("a", "b").aggregate({ n: fn.count() });
+  const left = grouped(source([1, 2], [10, 20]));
+  const right = grouped(source([3, 4], [30, 40]));
+  for (const part of [right, right.filter(col("n").gt(0)), right.sortBy("a"), right.sortBy("n")]) {
+    assert.deepEqual(left.concat(part).select("b", "n").toRows(), [10, 20, 30, 40].map((b) => ({ b, n: 1n })));
+    assert.deepEqual(part.concat(left).select("n", "b").toRows(), [30, 40, 10, 20].map((b) => ({ n: 1n, b })));
+  }
+});
+
+test("concat pairs columns by name when the frames have their columns in a different order", () => {
+  const one = (a: number, b: number) =>
+    Frame.fromArrow(new Table({ a: vectorFromArray([a], new Int32()), b: vectorFromArray([b], new Int32()) }));
+  assert.deepEqual(one(1, 10).concat(one(3, 30).select("b", "a")).toRows(), [{ a: 1, b: 10 }, { a: 3, b: 30 }]);
+});
