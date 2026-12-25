@@ -235,9 +235,10 @@ function mapMapGroup(node: SchemaTree, column: string, depth: number): ParquetCo
     throw new UnsupportedParquetTypeError(column, "a MAP group that is not one repeated group of a key and a value");
   }
   if (key.children.length > 0) throw new UnsupportedParquetTypeError(column, "a MAP group whose key is a list, struct or map");
-  // An entry is read as an object, and JavaScript lists a name such as "1" first, before the key.
-  if (Object.keys({ [key.element.name]: 0, [value.element.name]: 0 })[0] !== key.element.name) {
-    throw new UnsupportedParquetTypeError(column, `a MAP group whose value is called "${value.element.name}"`);
+  // An entry is read as an object: it holds two equal names only once, and JavaScript lists a name such as "1" first.
+  const names = Object.keys({ [key.element.name]: 0, [value.element.name]: 0 });
+  if (names.length < 2 || names[0] !== key.element.name) {
+    throw new UnsupportedParquetTypeError(column, `a MAP group whose key is called "${key.element.name}" and its value "${value.element.name}"`);
   }
   const keyType = mapInnerField("key", key, column, depth).type as DataType;
   const entries = new Struct([new Field("key", keyType, false), mapInnerField("value", value, column, depth)]);

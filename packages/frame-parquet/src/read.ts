@@ -111,9 +111,15 @@ const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || Data
 function fromStored(value: unknown, type: DataType): unknown {
   if (value === null || value === undefined || !holdsAnnotated(type)) return value;
   if (DataType.isDecimal(type)) {
-    if (!(value instanceof Uint8Array)) return BigInt(value as number | bigint);
-    const bits = value.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n);
-    return BigInt.asIntN(8 * value.length, bits);
+    const unscaled =
+      value instanceof Uint8Array
+        ? BigInt.asIntN(8 * value.length, value.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n))
+        : BigInt(value as number | bigint);
+    const limit = 10n ** BigInt(type.precision);
+    if (unscaled >= limit || unscaled <= -limit) {
+      throw new RangeError(`a value does not fit in DECIMAL(${type.precision}, ${type.scale}), the type the file declares`);
+    }
+    return unscaled;
   }
   if (DataType.isList(type)) return (value as unknown[]).map((v) => fromStored(v, (type.children[0] as Field).type));
   if (DataType.isStruct(type)) {
@@ -212,12 +218,16 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     const type = arrowTypeFor(col);
     const n = rows.length;
     const values: unknown[] = new Array(n);
-    for (let i = 0; i < n; i++) {
-      const v = rows[i]?.[col.name];
-      // Normalize hyparquet's undefined-for-null quirk (upstream #168, seen on
-      // optional nested fields; guarded here unconditionally, cheaply, for any
-      // column) before it ever reaches Arrow vector construction.
-      values[i] = v === undefined ? null : fromStored(v, type);
+    try {
+      for (let i = 0; i < n; i++) {
+        const v = rows[i]?.[col.name];
+        // Normalize hyparquet's undefined-for-null quirk (upstream #168, seen on
+        // optional nested fields; guarded here unconditionally, cheaply, for any
+        // column) before it ever reaches Arrow vector construction.
+        values[i] = v === undefined ? null : fromStored(v, type);
+      }
+    } catch (e) {
+      throw new RangeError(`readParquet: column "${col.name}": ${(e as Error).message}`, { cause: e });
     }
     vectors[col.name] = buildVector(values, type);
   }
