@@ -2,10 +2,10 @@
 import type { FileMetaData, ParquetQueryFilter } from "hyparquet";
 
 /** The name that stands for a column or field called `__proto__` while hyparquet reads: it collects the values in plain
- * objects, which cannot hold that name. No column or field of the file has this name already. */
-export function standInFor(metadata: FileMetaData): (name: string) => string {
+ * objects, which cannot hold that name. It is none of `taken`: the names in the file and those in the filter. */
+export function standInFor(taken: readonly string[]): (name: string) => string {
   let standIn = "proto";
-  while (metadata.schema.some((e) => e.name === standIn)) standIn += "_";
+  while (taken.includes(standIn)) standIn += "_";
   return (name) => (name === "__proto__" ? standIn : name);
 }
 

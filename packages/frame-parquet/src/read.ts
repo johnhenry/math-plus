@@ -69,7 +69,7 @@ import {
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { filterWithNames, standInFor, withNames } from "./proto-name.ts";
-import { withoutNullMatches } from "./filter.ts";
+import { pathsOf, withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector, tableOf } from "./vector-build.ts";
 
@@ -97,13 +97,6 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
     return isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
   return { ...metadata, schema };
-}
-
-/** The top-level columns a hyparquet filter reads. */
-function filterColumns(filter: ParquetQueryFilter): string[] {
-  return Object.entries(filter).flatMap(([key, value]) =>
-    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(filterColumns) : [key.split(".")[0] as string],
-  );
 }
 
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
@@ -197,6 +190,12 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     }
     wantedNames = [...options.columns];
   }
+  const filterPaths = options.filter ? pathsOf(options.filter) : [];
+  const filterColumns = filterPaths.map((path) => path[0] as string);
+  const unknown = filterColumns.find((name) => !allNames.includes(name));
+  if (unknown !== undefined) {
+    throw new Error(`readParquet: \`filter\`: no such column "${unknown}" (available: ${allNames.join(", ")})`);
+  }
   const twice = options.filter && allNames.find((name, i) => allNames.indexOf(name) !== i);
   if (twice !== undefined) {
     throw new Error(`readParquet: \`filter\` cannot be used on a file with more than one column called "${twice}"`);
@@ -207,12 +206,12 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
   const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
-  const refused = options.filter && filterColumns(options.filter).find((name) => annotated.has(name));
+  const refused = filterColumns.find((name) => annotated.has(name));
   if (refused !== undefined) {
     throw new Error(`readParquet: \`filter\` cannot be used on column "${refused}", which holds a map or a decimal; read it and filter the rows instead`);
   }
 
-  const nameOf = standInFor(metadata);
+  const nameOf = standInFor([...metadata.schema.map((e) => e.name), ...filterPaths.flat()]);
   const rows = (await parquetReadObjects({
     file,
     metadata: withNames(withoutAnnotations(metadata, tree, annotated), nameOf),

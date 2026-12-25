@@ -10,7 +10,7 @@ const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("
 import { DateDay, Field, Int32, List, makeData, Struct, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
 import { col, Frame, lit } from "@johnhenry/math-plus-frame-arrow";
 import type { ParquetQueryFilter } from "hyparquet";
-import { readParquetFile, scanParquet, scanParquetLazy, writeParquet, writeParquetBuffer } from "../src/index.ts";
+import { readParquet, readParquetFile, scanParquet, scanParquetLazy, writeParquet, writeParquetBuffer } from "../src/index.ts";
 import { PYARROW_SKIP_REASON, PYTHON } from "./helpers.ts";
 
 const NAMES = ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf", "toJSON", "2", "1", "proto", "proto_"];
@@ -65,6 +65,36 @@ test("columns called like the name that stands for __proto__ while reading do no
   const names = ["proto", "__proto__", "proto_", "proto__"];
   const file = bufferOf(await writeParquetBuffer(Frame.fromCSV(`${names.join(",")}\n1,2,3,4\n`)));
   assert.deepEqual((await readParquetFile(file)).toRows().map((row) => Object.entries(row)), [names.map((name, i) => [name, BigInt(i + 1)])]);
+});
+
+test("a filter on a column that the file does not have names it as written, and never means __proto__", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "frame-parquet-names-"));
+  try {
+    const [has, lacks] = [join(dir, "has.parquet"), join(dir, "lacks.parquet")];
+    await writeParquet(frameWith("__proto__"), has);
+    await writeParquet(Frame.fromCSV("k,other\n1,2\n"), lacks);
+    const routes: ((path: string, filter: ParquetQueryFilter) => Promise<Frame>)[] = [
+      (path, filter) => readParquet(path, { filter }),
+      (path, filter) => scanParquet(path, { filter }),
+      async (path, filter) => (await scanParquetLazy(path, { filter })).collectAsync(),
+    ];
+    const shapes: ((f: ParquetQueryFilter) => ParquetQueryFilter)[] = [(f) => f, (f) => ({ $and: [{ k: { $gt: 0n } } as ParquetQueryFilter, { $or: [f] }] })];
+    for (const read of routes) {
+      for (const shape of shapes) {
+        for (const [path, name] of [[has, "proto"], [has, "proto_"], [lacks, "__proto__"], [lacks, "proto"]] as const) {
+          for (const key of [name, `${name}.x`]) {
+            await assert.rejects(read(path, shape(object([[key, { $gt: 1n }]]))), new RegExp(`\\\`filter\\\`: no such column "${name}" \\(available: `), `${path} ${key}`);
+          }
+        }
+        // the struct field "__proto__" holds 5 and 6; there is no field "proto"
+        assert.equal((await read(has, shape(object([["s.__proto__", { $gt: 5 }]])))).length, 1);
+        assert.equal((await read(has, shape(object([["s.proto", { $gt: 5 }]])))).length, 0);
+        assert.equal((await read(has, shape({ $or: [object([["s.proto", { $gt: 0 }]]), object([["__proto__", { $eq: 10n }]])] }))).length, 1);
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
 
 test("a list of structs, a date and a nullable column called __proto__", async () => {

@@ -19,6 +19,13 @@ export function withoutNullMatches(filter: ParquetQueryFilter): ParquetQueryFilt
   ) as ParquetQueryFilter;
 }
 
+/** The columns and struct fields that `filter` names, each as its parts: "s.a" is ["s", "a"]. */
+export function pathsOf(filter: ParquetQueryFilter): string[][] {
+  return Object.entries(filter).flatMap(([key, value]) =>
+    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(pathsOf) : [key.split(".")],
+  );
+}
+
 function conditionWithoutNull(condition: unknown): unknown {
   if (typeof condition !== "object" || condition === null || Array.isArray(condition)) return condition; // a plain value
   const { $not, $nin, ...rest } = condition as Record<string, unknown>;
