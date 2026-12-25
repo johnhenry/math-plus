@@ -67,30 +67,36 @@ grouped.toRows(); // materializes here
 
 `bool`, `int8`…`int32`, `uint8`…`uint32`, `int64`, `uint64`, `float32`,
 `float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
-`timestamp_ns`, `date32`, and `list` or `struct` of those, up to two levels
-deep (`list<struct<...>>`, `struct<list<...>>`, `list<list<...>>`,
-`struct<struct<...>>`).
+`timestamp_ns`, `date32`, and `list`, `struct` or `map` of those, up to two
+levels deep (`list<struct<...>>`, `struct<list<...>>`, `map<utf8, list<...>>`).
 
 | Column | A cell reads as | In `toCSV()` |
 |---|---|---|
 | `date32` | the stored day count: a `number` of days since 1970-01-01 | `2024-03-01` |
 | `timestamp_ms`/`_us`/`_ns` | the stored epoch value in that unit, a `bigint` | ISO 8601, `Z` |
 | `int64`, `uint64` | `bigint` | decimal |
+| `map` | an array of `[key, value]` pairs, in stored order | JSON |
 
-A value inside a `list` or `struct` cell reads the same way; `toCSV()` writes
+`new Map(cell)` gives a lookup by key. The pairs keep what an object or a
+`Map` loses: the type of the key, the order, and repeated keys. A map key
+cannot be null or nested, and as join or group keys two maps are equal when
+they hold the same pairs in the same order.
+
+A value inside a `list`, `struct` or `map` cell reads the same way; `toCSV()` writes
 such a cell as JSON, with every `bigint` as a string.
 
 `series.toDates()` turns a timestamp or `date32` column into `Date`s (for a
 date, UTC midnight). To build a day count from a `Date`, use
-`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal, map
+`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal
 and a third nesting level still throw `UnsupportedTypeError`.
 
 A list or struct cell is a plain array or object at every level. In
 `frame.schema`, a `list` column has its item type in `itemDType` (a tag) and
-`item` (the full description), a `struct` column its fields in `structFields`.
+`item` (the full description), a `struct` column its fields in `structFields`, a `map` column its
+types in `mapKey` and `mapValue`.
 
 If you `switch` over the exported `DType` type exhaustively, add cases for
-`"date32"`, `"timestamp_ns"` and `"uint64"`.
+`"date32"`, `"timestamp_ns"`, `"uint64"` and `"map"`.
 
 ## Traps
 

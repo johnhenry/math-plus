@@ -17,8 +17,8 @@
  * buffer. The rule also holds for a date32 or timestamp inside a list or a
  * struct.
  */
-import { DataType, type Vector } from "apache-arrow";
-import { type DType, isTimestampDType } from "./dtype.ts";
+import { DataType, Vector } from "apache-arrow";
+import { type DType, isNestedType, isTimestampDType } from "./dtype.ts";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -95,42 +95,52 @@ export function keyValueAt(vector: Vector, index: number): unknown {
   return isStoredType(vector.type) ? rawValueAt(vector, index) : (vector.get(index) as unknown);
 }
 
-const isNested = (type: DataType): boolean => DataType.isList(type) || DataType.isStruct(type);
-
 /** Plain-JS value of the item or field value at `index`: the stored value of a date or timestamp, a plain array or
  * object for a list or struct inside a list or struct. */
 function innerValueAt(vector: Vector, index: number): unknown {
   if (isStoredType(vector.type)) return rawValueAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
-  return isNested(vector.type) ? nestedCellAt(vector, index, raw) : raw;
+  return isNestedType(vector.type) ? nestedCellAt(vector, index, raw) : raw;
 }
 
-/** Plain-JS value of a list cell or struct cell; dates and timestamps in it are the stored value. */
+/** The `[key, value]` pairs of a map cell, in stored order. Arrow's own `MapRow` turns every key into a string property,
+ * which loses the key's type and order and all but the last of repeated keys. */
+function mapPairsAt(vector: Vector, index: number): [unknown, unknown][] {
+  let i = index;
+  const chunk = vector.data.find((d) => i < d.length || ((i -= d.length), false)) as (typeof vector.data)[number];
+  const [start, end] = [chunk.valueOffsets[i] as number, chunk.valueOffsets[i + 1] as number];
+  const entries = new Vector([chunk.children[0] as never]) as Vector;
+  const [keys, values] = [entries.getChildAt(0) as Vector, entries.getChildAt(1) as Vector];
+  return Array.from({ length: end - start }, (_, k) => [innerValueAt(keys, start + k), innerValueAt(values, start + k)]);
+}
+
+/** Plain-JS value of a list, struct or map cell; dates and timestamps in it are the stored value. */
 function nestedCellAt(vector: Vector, index: number, raw: unknown): unknown {
+  if (DataType.isMap(vector.type)) return mapPairsAt(vector, index);
   const children = vector.type.children;
   if (DataType.isList(vector.type)) {
     const items = raw as Vector;
-    return isStoredType(children[0].type) || isNested(children[0].type)
+    return isStoredType(children[0].type) || isNestedType(children[0].type)
       ? Array.from({ length: items.length }, (_, i) => innerValueAt(items, i))
       : (items.toJSON() as unknown);
   }
   const out = (raw as { toJSON(): Record<string, unknown> }).toJSON();
   for (let k = 0; k < children.length; k++) {
     const { name, type } = children[k];
-    if (isStoredType(type) || isNested(type)) out[name] = innerValueAt(vector.getChildAt(k) as Vector, index);
+    if (isStoredType(type) || isNestedType(type)) out[name] = innerValueAt(vector.getChildAt(k) as Vector, index);
   }
   return out;
 }
 
-/** A single materialized cell value, dtype-aware. List/struct cells are
- * flattened to plain arrays/objects (never Arrow's Vector/StructRow proxies). */
+/** A single materialized cell value, dtype-aware. List/struct/map cells are
+ * flattened to plain arrays/objects/pairs (never Arrow's Vector/StructRow proxies). */
 export function cellAt(vector: Vector, index: number, dtype: DType): unknown {
   if (isTimestampDType(dtype)) return timestampExactAt(vector, index);
   if (dtype === "date32") return dateDaysAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
-  if (dtype === "list" || dtype === "struct") {
+  if (dtype === "list" || dtype === "struct" || dtype === "map") {
     return nestedCellAt(vector, index, raw);
   }
   return raw;
