@@ -1,4 +1,4 @@
-/** A Parquet `filter` that compares by order never returns a row without a value (issue #216), and a field of a null struct is null (issue #257). */
+/** A Parquet `filter` that compares by order never returns a row without a value (issue #216), a field of a null struct is null (issue #257), and every key holds (issue #260). */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,6 +119,43 @@ test("$eq null on a list column means the list, not a null in it", async () => {
     const read = async (filter: ParquetQueryFilter) => (await readParquet(path, { filter })).getSeries("i").toArray();
     assert.deepEqual(await read({ l: { $eq: null } }), [0]);
     assert.deepEqual(await read({ l: { $ne: null } }), [1, 2]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("every key of a filter holds, also next to $and, $or and $nor, at every depth and on every route", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "frame-parquet-keys-"));
+  try {
+    const path = join(dir, "k.parquet");
+    const rows = Array.from({ length: 12 }, (_, i) => i);
+    await writeParquet(Frame.fromCSV(`i,j\n${rows.map((i) => `${i},${i % 3}`).join("\n")}\n`), path, { rowGroupSize: 2 });
+    type Holds = (i: number) => boolean;
+    const keys: [ParquetQueryFilter, Holds][] = [
+      [{ $or: [{ i: { $eq: 0n } }, { i: { $gte: 5n } }] }, (i) => i === 0 || i >= 5],
+      [{ $and: [{ i: { $gte: 2n } }, { j: { $ne: 1n } }] }, (i) => i >= 2 && i % 3 !== 1],
+      [{ $nor: [{ i: { $eq: 6n } }, { j: { $gt: 1n } }] }, (i) => !(i === 6 || i % 3 > 1)],
+      [{ i: { $lt: 10n } }, (i) => i < 10],
+      [{ j: 0n } as never, (i) => i % 3 === 0],
+    ];
+    const filters: [ParquetQueryFilter, Holds][] = [];
+    for (let set = 1; set < 2 ** keys.length; set++) {
+      const used = keys.filter((_, k) => set & (2 ** k));
+      const all: Holds = (i) => used.every(([, holds]) => holds(i));
+      for (const order of [used, [...used].reverse()]) {
+        const filter = Object.assign({}, ...order.map(([f]) => f)) as ParquetQueryFilter;
+        filters.push([filter, all], [{ $nor: [filter] }, (i) => !all(i)]);
+        filters.push([{ $or: [{ $and: [filter] }, { i: { $eq: 1n } }], j: { $lte: 1n } } as never, (i) => (all(i) || i === 1) && i % 3 <= 1]);
+      }
+    }
+    for (const [filter, holds] of filters) {
+      const want = rows.filter(holds);
+      const read = [readParquet(path, { filter }), scanParquet(path, { filter }), scanParquetLazy(path, { filter }).then((f) => f.collectAsync())];
+      for (const frame of await Promise.all(read)) {
+        const name = JSON.stringify(filter, (_, v) => (typeof v === "bigint" ? Number(v) : v));
+        assert.deepEqual(frame.getSeries("i").toArray().map(Number), want, name);
+      }
+    }
   } finally {
     rmSync(dir, { recursive: true });
   }
