@@ -54,7 +54,7 @@
  * filter+projection+conversion in one straightforward, correct pass rather
  * than reimplementing hyparquet's own row assembly for the onChunk path.
  */
-import { Table } from "apache-arrow";
+import { makeData, Null, Table, Vector } from "apache-arrow";
 import {
   asyncBufferFromFile,
   type AsyncBuffer,
@@ -165,7 +165,14 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     }
     vectors[col.name] = buildVector(values, type);
   }
+  if (columnSchemas.length === 0) return Frame.fromArrow(rowsOnly(options.filter ? rows.length : Number(metadata.num_rows)));
   return Frame.fromArrow(new Table(vectors));
+}
+
+/** A table without columns that still has `numRows` rows (`new Table({})` has none): a constant or a count that a lazy
+ * frame adds needs to know how many. */
+function rowsOnly(numRows: number): Table {
+  return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
 }
 
 /** Read a local Parquet file into a Frame, with genuine columns/filter pushdown. */

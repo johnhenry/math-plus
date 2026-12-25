@@ -20,7 +20,7 @@
  * a timestamp or another list or struct is assembled from children built the
  * same way.
  */
-import { DataType, type Field, makeData, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
+import { DataType, type Field, makeData, Null, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 import { columnToArray, isStoredType } from "./access.ts";
 import { describeField } from "./dtype.ts";
 
@@ -155,5 +155,12 @@ export function gatherRows(table: Table, indices: readonly number[]): Table {
     const gathered = indices.map((i) => values[i]);
     cols[field.name] = buildVector(gathered, field.type);
   }
-  return new Table(cols);
+  return tableOf(cols, indices.length);
+}
+
+/** A table of `cols`, which all have `numRows` rows. `new Table({})` has none, but a frame whose own columns are all
+ * unused still has its rows: a constant or a count needs to know how many (issue #215). */
+export function tableOf(cols: Record<string, Vector>, numRows: number): Table {
+  if (Object.keys(cols).length > 0) return new Table(cols);
+  return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
 }

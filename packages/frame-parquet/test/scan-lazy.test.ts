@@ -14,6 +14,7 @@ import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { asyncBufferFromFile, type AsyncBuffer } from "hyparquet";
+import { fn, type Frame } from "@johnhenry/math-plus-frame-arrow";
 import { lazyParquetFrame, scanParquet, scanParquetLazy } from "../src/index.ts";
 
 const SCAN_DIR = new URL("fixtures/scan/", import.meta.url).pathname;
@@ -126,4 +127,19 @@ test("scanParquetLazy: a pattern matching a single file still works", async () =
   const frame = await scanParquetLazy(`${SCAN_DIR}part-0.parquet`);
   const collected = await frame.collectAsync();
   assert.equal(collected.length, 10);
+});
+
+test("a constant or counted column alone gets every row, without reading any column (issue #215)", async () => {
+  const counting = countingBuffer(await asyncBufferFromFile(PUSHDOWN_FIXTURE));
+  const frame = await lazyParquetFrame(counting.file, SMALL_FOOTER_FETCH);
+  const before = counting.stats.bytes;
+  const only = async (f: Frame) => (await f.withColumns({ n: fn.count().overAll() }).select("n").collectAsync()).toRows();
+  const rows = await only(frame);
+  assert.equal(rows.length, 6000);
+  assert.deepEqual(rows[5999], { n: 6000n });
+  assert.ok(counting.stats.bytes - before < 20_000, `read ${counting.stats.bytes - before} bytes`);
+  const filtered = await lazyParquetFrame(counting.file, { ...SMALL_FOOTER_FETCH, filter: { id: { $lt: 10 } } });
+  assert.deepEqual(await only(filtered), Array.from({ length: 10 }, () => ({ n: 10n })));
+  const scanned = await scanParquetLazy(`${SCAN_DIR}*.parquet`);
+  assert.equal((await only(scanned)).length, (await scanParquet(`${SCAN_DIR}*.parquet`)).length);
 });

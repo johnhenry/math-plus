@@ -28,7 +28,7 @@ import { evalRowwise, reduceGroup } from "./eval-expr.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
-import { buildVector, gatherRows } from "./vector-build.ts";
+import { buildVector, gatherRows, tableOf } from "./vector-build.ts";
 
 export type { Wanted } from "./plan.ts";
 
@@ -149,7 +149,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         const outName = node.mapping[name] ?? name;
         cols[outName] = input.getChild(name) as Vector;
       }
-      return new Table(cols);
+      return tableOf(cols, input.numRows);
     }
 
     case "withColumns": {
@@ -173,7 +173,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
           cols[name] = v;
         }
       }
-      return new Table(cols);
+      return tableOf(cols, input.numRows);
     }
 
     case "filter": {
@@ -261,7 +261,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         const values = columnToArray(vector, desc.dtype).map((v) => (v === null ? fillValue : v));
         cols[name] = buildVector(values, field.type);
       }
-      return new Table(cols);
+      return tableOf(cols, input.numRows);
     }
 
     case "aggregate": {
