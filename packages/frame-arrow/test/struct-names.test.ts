@@ -10,7 +10,7 @@ const twice = new Struct([new Field("x", new Int32(), true), new Field("x", new 
 const ints = (values: number[]) => vectorFromArray(values, new Int32()).data[0];
 const pair = new Vector([makeData({ type: twice, length: 2, nullCount: 0, children: [ints([1, 3]), ints([2, 4])] } as never)]);
 const frame = Frame.fromArrow(new Table({ k: vectorFromArray([1, 2], new Int32()), s: pair }) as Table);
-const error = /^Error: column "s" has a struct with more than one field called "x" \(fields: x, x\)/;
+const error = /^Error: column "s" has a struct with more than one field called "x" \(fields: x, x\)\. .* leave it out with drop\(\) before filter, sortBy or join\.$/;
 
 test("a struct with two fields of one name throws wherever its cells or its type are read", () => {
   const uses: (() => unknown)[] = [
