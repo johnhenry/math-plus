@@ -61,4 +61,4 @@ for (const r of rows) {
 }
 const total = rows.reduce((a, r) => ({ pass: a.pass + r.pass, fail: a.fail + r.fail }), { pass: 0, fail: 0 });
 console.log(`suites ${rows.length}  failing suites ${rows.filter((r) => !r.ok).length}  tests pass ${total.pass}  fail ${total.fail}`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0; // not process.exit(): it drops output that a pipe has not taken yet
