@@ -40,7 +40,8 @@
  * Parquet, so no special-casing is needed beyond emitting plain strings).
  *
  * "list"/"struct" columns (issue #30) map to a standard Parquet LIST
- * (3-level list/element convention) or a STRUCT group, also one inside the other. Nulls at every
+ * (3-level list/element convention) or a STRUCT group, and "map" to a MAP
+ * group, also one inside the other. Nulls at every
  * level (null list vs. empty list vs. a null element; null struct vs. a
  * struct with a null field) fall straight out of hyparquet-writer's own
  * dremel encoder (`encodeNestedValues`) given a correctly-shaped explicit
@@ -143,6 +144,7 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, time
       return { name, type: "INT32", converted_type: "UINT_32", repetition_type };
     case "list":
     case "struct":
+    case "map":
       throw new Error(`writeParquet: "${name}" is a ${dtype}, not a scalar`); // schemaElements() handles these
     default: {
       const exhaustive: never = dtype;
@@ -154,7 +156,8 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, time
 /** The schema elements of one field, preorder. A list is the standard Parquet 3-level LIST convention: `optional|required
  * group <name> (LIST) { repeated group list { optional|required <item> element; } }` — same shape hyparquet-writer's own
  * VARIANT array-shredding builds (src/schema.js's `buildVariantTypedValue`) and what pyarrow/hyparquet recognize as
- * list-like on read. A struct is a plain group of its fields. Items and fields may be lists or structs themselves. */
+ * list-like on read. A struct is a plain group of its fields. A map is the standard MAP group, one
+ * repeated `key_value` group of a required key and a value. Items, fields and values may be nested themselves. */
 function schemaElements(name: string, field: FieldDescriptor): readonly SchemaElement[] {
   const repetition_type = field.nullable ? "OPTIONAL" : "REQUIRED";
   if (field.dtype === "list") {
@@ -169,6 +172,16 @@ function schemaElements(name: string, field: FieldDescriptor): readonly SchemaEl
     const { structFields } = field;
     if (!structFields) throw new Error(`writeParquet: struct "${name}" is missing structFields`);
     return [{ name, repetition_type, num_children: structFields.length }, ...structFields.flatMap((sf) => schemaElements(sf.name, sf))];
+  }
+  if (field.dtype === "map") {
+    const { mapKey, mapValue } = field;
+    if (!mapKey || !mapValue) throw new Error(`writeParquet: map "${name}" is missing its key or value description`);
+    return [
+      { name, converted_type: "MAP", repetition_type, num_children: 1 },
+      { name: "key_value", repetition_type: "REPEATED", num_children: 2 },
+      ...schemaElements("key", { ...mapKey, nullable: false }),
+      ...schemaElements("value", mapValue),
+    ];
   }
   return [scalarSchemaElement(name, field.dtype, field.nullable, field.timezone)];
 }
@@ -207,6 +220,7 @@ function planField(field: FieldDescriptor, series: Series): FieldPlan {
       return { column: { name, data: values }, override: scalarSchemaElement(name, dtype, nullable, field.timezone) };
     case "list":
     case "struct":
+    case "map":
       return { column: { name, data: values }, overrideSubtree: schemaElements(name, field) };
     default: {
       const exhaustive: never = dtype;
