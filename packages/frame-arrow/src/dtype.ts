@@ -7,14 +7,15 @@
  * The spike froze this list so that it is never expanded silently. `date32`,
  * `timestamp_ns` and `uint64` were added explicitly by owner decision (issue
  * #174, recorded in the spike), each with a pyarrow oracle test; so was one
- * more nesting level (a list or struct inside a list or struct) and `map`.
- * Still deferred, one decision each: date64, time32/64, duration, decimal128,
- * a third nesting level, delta dictionaries, large_utf8/large_list.
+ * more nesting level (a list or struct inside a list or struct), `map` and
+ * `decimal128`. Still deferred, one decision each: date64, time32/64,
+ * duration, decimal256, a third nesting level, delta dictionaries, large_utf8/large_list.
  */
 import {
   Bool,
   DataType,
   DateDay,
+  Decimal,
   Dictionary,
   Field,
   Float32,
@@ -54,6 +55,7 @@ export type DType =
   | "timestamp_us"
   | "timestamp_ns"
   | "date32"
+  | "decimal128"
   | "list"
   | "struct"
   | "map";
@@ -65,6 +67,9 @@ export interface FieldDescriptor {
   readonly nullable: boolean;
   /** IANA timezone name, or null for naive; only set for timestamp_ms/timestamp_us/timestamp_ns. */
   readonly timezone?: string | null;
+  /** Total digits and fraction digits; only set for dtype === "decimal128". */
+  readonly precision?: number;
+  readonly scale?: number;
   /** Element dtype; only set for dtype === "list". */
   readonly itemDType?: DType;
   /** Full description of the element, for a list whose items are lists or structs; only set for dtype === "list". */
@@ -85,7 +90,7 @@ export class UnsupportedTypeError extends TypeError {
   constructor(columnName: string, arrowType: DataType) {
     super(
       `column "${columnName}" has Arrow type ${arrowType.toString()} which @johnhenry/math-plus-frame-arrow v1 does not support ` +
-        `(deferred: date64, time32/64, duration, decimal128, more than ${MAX_NESTING} levels of nesting, ` +
+        `(deferred: date64, time32/64, duration, decimal256, more than ${MAX_NESTING} levels of nesting, ` +
         `delta dictionaries, large_utf8/large_list — see docs/spikes/arrow-parity.md). ` +
         `Cast or drop this column in Arrow/pyarrow before loading it into a Frame.`,
     );
@@ -163,6 +168,11 @@ function describe(field: Field, column: Field, depth: number): FieldDescriptor {
     if (type.unit === 0 /* DAY */) return { ...base, dtype: "date32" };
     throw new UnsupportedTypeError(field.name, type); // date64 (milliseconds) deferred
   }
+  if (DataType.isDecimal(type)) {
+    const { precision, scale } = type;
+    if (type.bitWidth !== 128 || scale < 0 || scale > precision) throw new UnsupportedTypeError(field.name, type);
+    return { ...base, dtype: "decimal128", precision, scale };
+  }
   if (isNestedType(type)) {
     if (depth === MAX_NESTING) throw new UnsupportedTypeError(column.name, column.type);
     if (DataType.isList(type)) {
@@ -187,7 +197,7 @@ export function describeSchema(schema: Schema): FieldDescriptor[] {
 /** Build the Arrow type for a given DType tag, used when constructing new columns internally. */
 export function arrowTypeFor(
   dtype: DType,
-  opts: { timezone?: string | null; itemType?: DataType } = {},
+  opts: { timezone?: string | null; itemType?: DataType; precision?: number; scale?: number } = {},
 ): DataType {
   switch (dtype) {
     case "bool":
@@ -224,6 +234,8 @@ export function arrowTypeFor(
       return new TimestampNanosecond(opts.timezone ?? null);
     case "date32":
       return new DateDay();
+    case "decimal128":
+      return new Decimal(opts.scale ?? 0, opts.precision ?? 38, 128);
     case "list":
       return new List(new Field("item", opts.itemType ?? new Float64(), true));
     case "struct":
@@ -267,6 +279,7 @@ export function dtypeLabel(d: FieldDescriptor): string {
   }
   if (d.dtype === "list") return `list<${d.item && isNestedType(d.item.arrowType) ? dtypeLabel(d.item) : d.itemDType}>`;
   if (d.dtype === "struct") return `struct<${(d.structFields ?? []).map((f) => `${f.name}: ${dtypeLabel(f)}`).join(", ")}>`;
+  if (d.dtype === "decimal128") return `decimal128(${d.precision}, ${d.scale})`;
   if (d.mapKey && d.mapValue) return `map<${dtypeLabel(d.mapKey)}, ${dtypeLabel(d.mapValue)}>`;
   if (d.dtype === "dictionary") return "dictionary<utf8>";
   return d.dtype;

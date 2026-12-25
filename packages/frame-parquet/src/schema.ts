@@ -20,7 +20,8 @@
  * - Supported leaf types: BOOLEAN, INT32 (+INT_8/INT_16/UINT_8/UINT_16/
  *   UINT_32 converted/logical annotations, and DATE as `date32`), INT64
  *   (+TIMESTAMP_MILLIS/TIMESTAMP_MICROS, nanosecond TIMESTAMP as
- *   `timestamp_ns`, and UINT_64 as `uint64`), FLOAT, DOUBLE, BYTE_ARRAY decoded as UTF8 (hyparquet's
+ *   `timestamp_ns`, and UINT_64 as `uint64`), DECIMAL of up to 38 digits
+ *   in INT32, INT64 or FIXED_LEN_BYTE_ARRAY as `decimal128`, FLOAT, DOUBLE, BYTE_ARRAY decoded as UTF8 (hyparquet's
  *   default `utf8: true` read option, which this package always sets).
  * - Supported group types (issue #30, follow-up to #20): a Parquet LIST
  *   column following the standard 3-level list/element repetition
@@ -41,7 +42,7 @@
  *   struct<struct>, map<string, list>) works the same way (issue #174). A third level throws
  *   {@link UnsupportedParquetTypeError} here, naming the column, because
  *   frame-arrow has the same limit (see its dtype.ts).
- * - Deferred, throws {@link UnsupportedParquetTypeError}: INT96, TIME/DECIMAL/JSON/BSON/ENUM/UUID/
+ * - Deferred, throws {@link UnsupportedParquetTypeError}: INT96, TIME/JSON/BSON/ENUM/UUID/
  *   FLOAT16/GEOMETRY/GEOGRAPHY/VARIANT converted or logical types.
  *
  * Dictionary-encoded parquet columns are NOT surfaced as frame-arrow's
@@ -55,6 +56,7 @@ import {
   Bool,
   type DataType,
   DateDay,
+  Decimal,
   Field,
   Float32,
   Float64,
@@ -90,6 +92,9 @@ export class UnsupportedParquetTypeError extends TypeError {
 export interface ParquetColumnType {
   readonly dtype: DType;
   readonly timezone?: string | null;
+  /** Total digits and fraction digits; only set for dtype "decimal128". */
+  readonly precision?: number;
+  readonly scale?: number;
   /** For dtype "list"/"struct"/"map" only: the exact Arrow `List`/`Struct`/`Map_` DataType
    * computed during schema mapping. Unlike the flat scalar dtypes, these
    * can't be rebuilt generically from a dtype tag alone (the item type/struct
@@ -98,8 +103,20 @@ export interface ParquetColumnType {
   readonly nestedArrowType?: DataType;
 }
 
+/** A DECIMAL column of at most 38 digits, whatever physical type holds its unscaled integer. */
+function mapDecimal(element: SchemaElement): ParquetColumnType {
+  const logical = element.logical_type?.type === "DECIMAL" ? element.logical_type : undefined;
+  const precision = element.precision ?? logical?.precision ?? 0;
+  const scale = element.scale ?? logical?.scale ?? 0;
+  if (precision < 1 || precision > 38 || scale < 0 || scale > precision) {
+    throw new UnsupportedParquetTypeError(element.name, `DECIMAL(${precision}, ${scale}): only up to 38 digits are supported`);
+  }
+  return { dtype: "decimal128", precision, scale };
+}
+
 function mapInt32(element: SchemaElement): ParquetColumnType {
   const { converted_type, logical_type, name } = element;
+  if (converted_type === "DECIMAL") return mapDecimal(element);
   if (converted_type === "INT_8") return { dtype: "int8" };
   if (converted_type === "INT_16") return { dtype: "int16" };
   if (converted_type === "UINT_8") return { dtype: "uint8" };
@@ -114,13 +131,14 @@ function mapInt32(element: SchemaElement): ParquetColumnType {
     throw new UnsupportedParquetTypeError(name, `INT32 with logical INTEGER(bitWidth=${bitWidth})`);
   }
   if (converted_type !== undefined && converted_type !== "INT_32") {
-    throw new UnsupportedParquetTypeError(name, `INT32 with converted_type ${converted_type} (TIME/DECIMAL deferred)`);
+    throw new UnsupportedParquetTypeError(name, `INT32 with converted_type ${converted_type} (TIME deferred)`);
   }
   return { dtype: "int32" };
 }
 
 function mapInt64(element: SchemaElement): ParquetColumnType {
   const { converted_type, logical_type, name } = element;
+  if (converted_type === "DECIMAL") return mapDecimal(element);
   if (converted_type === "TIMESTAMP_MILLIS") return { dtype: "timestamp_ms", timezone: null };
   if (converted_type === "TIMESTAMP_MICROS") return { dtype: "timestamp_us", timezone: null };
   if (logical_type?.type === "TIMESTAMP") {
@@ -163,6 +181,9 @@ export function mapLeafElement(element: SchemaElement): ParquetColumnType {
       return { dtype: "float64" };
     case "BYTE_ARRAY":
       return mapByteArray(element);
+    case "FIXED_LEN_BYTE_ARRAY":
+      if (element.converted_type === "DECIMAL" || element.logical_type?.type === "DECIMAL") return mapDecimal(element);
+    // falls through
     default:
       throw new UnsupportedParquetTypeError(
         element.name,
@@ -272,12 +293,7 @@ export function mapNamedColumns(tree: SchemaTree, names: readonly string[]): Par
     const child = byName.get(name);
     if (!child) throw new Error(`no such column "${name}"`);
     const nullable = child.element.repetition_type !== "REQUIRED";
-    if (child.children.length > 0) {
-      const { dtype, nestedArrowType } = mapGroupElement(child);
-      return { name, dtype, nullable, nestedArrowType };
-    }
-    const { dtype, timezone } = mapLeafElement(child.element);
-    return { name, dtype, timezone, nullable };
+    return { name, nullable, ...(child.children.length > 0 ? mapGroupElement(child) : mapLeafElement(child.element)) };
   });
 }
 
@@ -344,6 +360,8 @@ export function arrowTypeFor(col: ParquetColumnType): DataType {
       return new TimestampNanosecond(col.timezone ?? null);
     case "date32":
       return new DateDay();
+    case "decimal128":
+      return new Decimal(col.scale ?? 0, col.precision ?? 38, 128);
     default:
       throw new Error(`frame-parquet arrowTypeFor: unexpected dtype "${col.dtype}" (dictionary is not produced by the read path)`);
   }

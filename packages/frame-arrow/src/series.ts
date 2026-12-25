@@ -179,7 +179,7 @@ export class Series<T = unknown> {
     if (!sameGroup) {
       throw new Error(
         `Series.cast: unsupported cast from "${this.dtype}" to "${target}" in v1 ` +
-          `(only numeric<->numeric and utf8<->dictionary casts are supported — timestamp/date32/list/struct ` +
+          `(only numeric<->numeric and utf8<->dictionary casts are supported — timestamp/date32/decimal128/list/struct/map ` +
           `casts, and casts across the numeric/string boundary, are not implemented)`,
       );
     }
