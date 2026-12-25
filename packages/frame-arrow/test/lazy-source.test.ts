@@ -10,7 +10,7 @@ import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { Float64, Int32, Schema, Table, Utf8, Field, Vector, vectorFromArray } from "apache-arrow";
-import { Frame, col, type Wanted } from "../src/index.ts";
+import { Frame, col, fn, type Wanted } from "../src/index.ts";
 
 const FULL_SCHEMA = new Schema([
   new Field("id", new Int32(), false),
@@ -161,4 +161,20 @@ test("a plan with NO lazy source at all resolves through collectAsync() unchange
     collected.toRows().map((r) => r.id),
     [2, 3],
   );
+});
+
+test("a computed column that is pruned away does not need its own input columns (issue #225)", async () => {
+  const eager = Frame.fromArrow(tableFor(["id", "value", "label"]));
+  const plans: ((f: Frame) => Frame)[] = [
+    (f) => f.withColumns({ d: col("value") }).select("id").withColumns({ id: col("id") }),
+    (f) => f.withColumns({ d: col("value").add(1) }).select("id").withColumns({ x: col("id").add(1) }),
+    (f) => f.withColumns({ d: col("value") }).select("id").concat(f.select("id")).withColumns({ x: col("id") }),
+    (f) => f.groupBy("id").aggregate({ v: fn.sum(col("value")) }).select("id").withColumns({ x: col("id") }),
+    (f) => f.rename({ value: "v" }).withColumns({ d: col("v") }).select("label").withColumns({ x: col("label") }),
+  ];
+  for (const [i, plan] of plans.entries()) {
+    const { frame, calls } = mockLazySource();
+    assert.deepEqual((await plan(frame).collectAsync()).toRows(), plan(eager).toRows(), `plan ${i}`);
+    assert.ok(calls.every((wanted) => wanted !== "all"), "still pruned");
+  }
 });
