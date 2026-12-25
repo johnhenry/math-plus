@@ -9,11 +9,17 @@ const ORDER = ["$gt", "$gte", "$lt", "$lte"];
  * - No order comparison matches null. hyparquet compares with JavaScript's operators, for which null counts as 0:
  *   `{ $gte: 0 }` would return the rows without a value (issue #216).
  * - A field of a null struct is null. hyparquet has `undefined` there, which its `$eq: null` does not match (issue #257).
+ *
+ * Every key holds. Of a filter with `$and`, `$or` or `$nor`, hyparquet uses one of these and no other key (issue #260).
  */
 export function withoutNullMatches(filter: ParquetQueryFilter): ParquetQueryFilter {
-  const [key, parts] = Object.entries(filter).find(([k, v]) => ["$and", "$or", "$nor"].includes(k) && Array.isArray(v)) ?? [];
-  if (key) return { ...filter, [key]: parts.map(withoutNullMatches) };
-  return and(Object.entries(filter).flatMap(([path, condition]) => conditionsOn(path, condition)));
+  return and(
+    Object.entries(filter).flatMap(([key, value]) =>
+      ["$and", "$or", "$nor"].includes(key) && Array.isArray(value)
+        ? [{ [key]: value.map(withoutNullMatches) } as unknown as ParquetQueryFilter]
+        : conditionsOn(key, value),
+    ),
+  );
 }
 
 const and = (filters: ParquetQueryFilter[]): ParquetQueryFilter => (filters.length === 1 ? (filters[0] as ParquetQueryFilter) : { $and: filters });

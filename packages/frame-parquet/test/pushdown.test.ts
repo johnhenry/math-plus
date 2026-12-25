@@ -32,7 +32,7 @@ import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { asyncBufferFromFile, type AsyncBuffer } from "hyparquet";
+import { asyncBufferFromFile, type AsyncBuffer, type ParquetQueryFilter } from "hyparquet";
 import { readParquetFile } from "../src/index.ts";
 
 const FIXTURE = new URL("fixtures/pushdown.parquet", import.meta.url).pathname;
@@ -96,6 +96,19 @@ test("readParquetFile: columns projection fetches fewer bytes than reading every
     projected.stats.bytes < full.stats.bytes,
     `expected projecting to 1 of 3 columns (${projected.stats.bytes}B) to fetch fewer bytes than all columns (${full.stats.bytes}B)`,
   );
+});
+
+test("a filter with $or or $and next to another key still skips row groups", async () => {
+  const inner = await asyncBufferFromFile(FIXTURE);
+  const read = async (filter: ParquetQueryFilter) => {
+    const { file, stats } = countingBuffer(inner);
+    return { rows: (await readParquetFile(file, { filter, ...SMALL_FOOTER_FETCH })).length, bytes: stats.bytes };
+  };
+  const plain = await read({ value: { $gt: 5990.5 } });
+  const every = { $or: [{ value: { $gt: 0 } }, { value: { $lte: 0 } }] };
+  assert.deepEqual(await read({ ...every, value: { $gt: 5990.5 } } as never), plain);
+  assert.deepEqual(await read({ ...every, $and: [{ value: { $gt: 5990.5 } }] } as never), plain);
+  assert.ok(plain.bytes * 3 < (await read(every)).bytes);
 });
 
 test("control case: a full read (no columns/filter) really does fetch the whole file's data", async () => {
