@@ -96,7 +96,7 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
     const isMap = e.converted_type === "MAP" || e.logical_type?.type === "MAP";
     return isMap || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
-  return { ...metadata, schema, row_groups: withoutCutText(metadata.row_groups, metadata.created_by) };
+  return { ...metadata, schema, row_groups: withoutCutText(metadata) };
 }
 
 /** The top-level columns a hyparquet filter reads. */

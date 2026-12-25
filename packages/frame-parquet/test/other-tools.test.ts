@@ -1,4 +1,4 @@
-/** What hyparquet 1.35 and hyparquet-writer 0.18 fix, and what they add for other tools (issues #252 and #255). */
+/** What hyparquet 1.35 and hyparquet-writer 0.18 fix, and what they add for other tools (issues #252, #255 and #256). */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,4 +92,13 @@ test("`$not` on a field of a struct", async () => {
     const read = await readParquet(path, { filter: { "v.x": { $not: { $gt: 2 } } } });
     assert.deepEqual(read.getSeries("v").toArray(), [{ x: 1 }]);
   });
+});
+
+// written with polars: pl.DataFrame({"b": [b"x" * 63 + "é".encode()]}).write_parquet(path)
+test("a filter finds a binary value whose minimum and maximum were cut inside a character", async () => {
+  const path = new URL("binary_polars.parquet", FIXTURES_DIR).pathname;
+  const b = `${"x".repeat(63)}é`;
+  for (const condition of [{ $eq: b }, { $in: [b] }, { $gte: b }, { $lte: b }]) {
+    assert.deepEqual((await readParquet(path, { filter: { b: condition } })).getSeries("b").toArray(), [b]);
+  }
 });
