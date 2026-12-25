@@ -464,7 +464,9 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       // concat).
       const nonEmpty = tables.filter((t) => t.numRows > 0);
       if (nonEmpty.length === 0) return tables[0] as Table;
-      const [first, ...rest] = nonEmpty as [Table, ...Table[]];
+      // Table.concat() pairs columns by position, and a pruned input may return them in another order than its schema.
+      const names = nonEmpty[0]?.schema.names as string[];
+      const [first, ...rest] = nonEmpty.map((t) => t.select(names)) as [Table, ...Table[]];
       return rest.length > 0 ? first.concat(...rest) : first;
     }
   }
