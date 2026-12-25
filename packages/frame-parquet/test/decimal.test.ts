@@ -130,6 +130,26 @@ test("a DECIMAL in INT32 or INT64 with only the logical annotation reads as a de
   });
 });
 
+test("a DECIMAL value with more digits than the column declares is refused with the column's name", async () => {
+  await withDir(async (dir) => {
+    const path = join(dir, "w.parquet");
+    const bytes = (unscaled: bigint) => Uint8Array.from({ length: 20 }, (_, i) => Number(BigInt.asUintN(8, unscaled >> BigInt(8 * (19 - i)))));
+    const write = (type: Partial<SchemaElement>, precision: number, data: unknown[]) => {
+      const element = { name: "wide", repetition_type: "OPTIONAL", logical_type: { type: "DECIMAL", precision, scale: 0 }, ...type } as SchemaElement;
+      writeFileSync(path, new Uint8Array(parquetWriteBuffer({ schema: [{ name: "root", num_children: 1 }, element], columnData: [{ name: "wide", data }] } as never)));
+    };
+    const wide = { type: "FIXED_LEN_BYTE_ARRAY", type_length: 20 } as const;
+    write(wide, 38, [bytes(NINES), bytes(-NINES), null]);
+    assert.deepEqual(cells(await readParquet(path)), { wide: [String(NINES), `-${NINES}`, null] });
+    for (const value of [NINES + 1n, -NINES - 1n, 2n ** 140n]) {
+      write(wide, 38, [bytes(1n), bytes(value)]);
+      await assert.rejects(readParquet(path), /column "wide": a value does not fit in DECIMAL\(38, 0\)/);
+    }
+    write({ type: "INT32" }, 3, [1000]);
+    await assert.rejects(readParquet(path), /column "wide": a value does not fit in DECIMAL\(3, 0\)/);
+  });
+});
+
 test("pyarrow oracle: decimals in both directions, stored as INT32, INT64 and bytes", oracle, async () => {
   await withDir(async (dir) => {
     const at = (name: string) => join(dir, name);
