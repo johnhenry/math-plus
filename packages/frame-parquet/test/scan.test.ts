@@ -7,7 +7,11 @@ import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { scanParquet } from "../src/index.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { col, Frame, lit } from "@johnhenry/math-plus-frame-arrow";
+import { scanParquet, scanParquetLazy, writeParquet } from "../src/index.ts";
 
 const SCAN_DIR = new URL("fixtures/scan/", import.meta.url).pathname;
 
@@ -46,4 +50,29 @@ test("scanParquet: a literal (wildcard-free) path that does not exist throws the
 
 test("scanParquet: a pattern matching nothing throws a clear error", async () => {
   await assert.rejects(() => scanParquet(`${SCAN_DIR}nope-*.parquet`), /no files matched pattern/);
+});
+
+test("scanParquet, scanParquetLazy: files with different types throw, unless `columns` leaves the column out (issue #209)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "frame-parquet-scan-"));
+  try {
+    const frame = Frame.fromCSV("a,b\n1,2\n");
+    await writeParquet(frame, join(dir, "0.parquet"));
+    await writeParquet(frame.withColumns({ b: col("b").add(lit(0.5)) }), join(dir, "1.parquet"));
+    const pattern = join(dir, "*.parquet");
+    const error = /column "b" is int64 in frame 0 and float64 in frame 1/;
+    await assert.rejects(async () => (await scanParquet(pattern)).toRows(), error);
+    await assert.rejects(async () => (await scanParquetLazy(pattern)).collectAsync(), error);
+    await assert.rejects(async () => (await scanParquetLazy(pattern)).select("a").collectAsync(), error);
+    const shared = await scanParquetLazy(pattern, { columns: ["a"], filter: { b: { $gt: 2 } } });
+    assert.deepEqual(shared.columns, ["a"]);
+    assert.deepEqual((await shared.collectAsync()).toRows(), [{ a: 1n }]);
+    assert.deepEqual((await (await scanParquetLazy(pattern, { columns: ["a"] })).withColumns({ x: col("a") }).select("x").collectAsync()).toRows(), [{ x: 1n }, { x: 1n }]);
+    assert.deepEqual((await scanParquet(pattern, { columns: ["a"] })).toRows(), [{ a: 1n }, { a: 1n }]);
+    const one = join(dir, "0.parquet");
+    assert.deepEqual((await scanParquetLazy(one, { columns: ["b", "a"] })).columns, ["b", "a"]);
+    assert.deepEqual((await (await scanParquetLazy(one, { columns: ["b", "a"] })).collectAsync()).toArrow().schema.names, ["b", "a"]);
+    await assert.rejects(scanParquetLazy(one, { columns: ["zz"] }), /no such column "zz" \(available: a, b\)/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
