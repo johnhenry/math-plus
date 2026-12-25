@@ -19,6 +19,10 @@
  * date32 column with a timestamp column is not converted for you. `fn.month()`
  * accepts either.
  *
+ * decimal128 columns can be compared (exactly, with each other, with numbers
+ * and with decimal text such as `"1.10"`) and counted. Arithmetic, `fn.sum()`,
+ * `fn.mean()`, `fn.stddev()` and the math functions throw on them.
+ *
  * List/struct columns are NOT specially flattened here (unlike access.ts) —
  * they're only ever meaningful as passthrough columns (`select`), which
  * never routes through this module. Comparing/computing on a list/struct
@@ -48,6 +52,7 @@ import {
   type ScalarMathFuncName,
 } from "./expr.ts";
 import { exprValueAt } from "./access.ts";
+import { compareDecimal, DecimalValue } from "./decimal.ts";
 import { inferExprType } from "./schema-infer.ts";
 
 /** Value-only formulas for every {@link ScalarMathFuncName} — matches `tensor-compile`'s
@@ -109,6 +114,7 @@ function evalColumn(table: Table, name: string): unknown[] {
 
 function compareOp(op: CompareOp, a: unknown, b: unknown): boolean | null {
   if (a === null || a === undefined || b === null || b === undefined) return null;
+  if (a instanceof DecimalValue || b instanceof DecimalValue) return compareOp(op, compareDecimal(a, b), 0);
   switch (op) {
     case "eq":
       // eslint-disable-next-line eqeqeq -- intentional loose equality: reconciles bigint (int64) vs number literals
@@ -211,6 +217,7 @@ export function evalRowwise(expr: Expr, table: Table): unknown[] {
     const inner = evalRowwise(expr.inner, table);
     if (expr.op === "month") {
       const msPerUnit = DataType.isDate(inferExprType(expr.inner, table.schema)) ? 86_400_000 : 1;
+      if (inner.some((v) => v instanceof DecimalValue)) throw new Error("fn.month() does not accept a decimal128 column");
       return (inner as (number | null)[]).map((v) => (v === null ? null : new Date(v * msPerUnit).getUTCMonth() + 1));
     }
     const mathFn = SCALAR_MATH_FN[expr.op as ScalarMathFuncName];
@@ -268,8 +275,18 @@ export function reduceGroup(op: AggOp, values: readonly unknown[] | null, indice
   throw new Error(`reduceGroup: unhandled op "${op}"`);
 }
 
+/** The values that an aggregate reduces, or null for a bare `fn.count()`. */
+export function aggregateInput(agg: AggExpr, table: Table): unknown[] | null {
+  if (!agg.inner) return null;
+  // by type, so that a column or group of nulls is refused as well
+  if (agg.op !== "count" && DataType.isDecimal(inferExprType(agg.inner, table.schema))) {
+    throw new Error(`fn.${agg.op}() does not support decimal128 columns`);
+  }
+  return evalRowwise(agg.inner, table);
+}
+
 export function evalAggregateScalar(agg: AggExpr, table: Table): unknown {
-  const values = agg.inner ? evalRowwise(agg.inner, table) : null;
+  const values = aggregateInput(agg, table);
   const allIndices = Array.from({ length: table.numRows }, (_, i) => i);
   return reduceGroup(agg.op, values, allIndices);
 }

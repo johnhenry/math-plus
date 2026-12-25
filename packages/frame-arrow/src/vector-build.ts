@@ -22,6 +22,7 @@
  */
 import { DataType, type Field, makeData, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 import { columnToArray, isStoredType } from "./access.ts";
+import { writeDecimal } from "./decimal.ts";
 import { describeField, isNestedType, mapEntryFields } from "./dtype.ts";
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
@@ -33,6 +34,13 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
     return buildTimestampVector(values as readonly (bigint | null | undefined)[], type);
   }
   if (DataType.isDate(type)) return buildFixedWidth(values, type, new Int32Array(values.length), toDayCount);
+  if (DataType.isDecimal(type)) {
+    const data = new Uint32Array(values.length * 4);
+    values.forEach((v, i) => {
+      if (v !== null && v !== undefined) writeDecimal(data, i, v, type);
+    });
+    return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
+  }
   if (DataType.isInt(type) && type.bitWidth === 64 && !type.isSigned) {
     return buildFixedWidth(values, type, new BigUint64Array(values.length), toUint64);
   }

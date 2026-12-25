@@ -258,7 +258,7 @@ The `pandas` schema-metadata blob (written by `pa.Table.from_pandas`) **survives
 **Defer past v1:**
 
 - ~~`timestamp[ns]` as a first-class Frame type~~ added since, see below.
-- ~~`date32`~~ added since, see below. `date64`, `time32/64`, `duration`, `decimal128` — untested in this spike; decimal in particular has known JS ergonomic gaps.
+- ~~`date32`~~ added since, see below. `decimal128` too. `date64`, `time32/64`, `duration` — untested in this spike; decimal in particular has known JS ergonomic gaps.
 - ~~One more nesting level (list<struct>, struct-of-list)~~ added since, see below, as is map. A third level — plain list/struct work, but combinatorial null handling wasn't validated here.
 - Delta dictionaries / dictionary replacement across batches in streams — untested.
 - `large_utf8`/`large_list` (64-bit offsets) — pandas doesn't emit them by default; untested.
@@ -275,8 +275,9 @@ The list above is only ever extended by an explicit decision, one type at a time
 | `uint64` (Parquet UINT_64) | `bigint`. Not covered by the spike above; Arrow JS's builder silently wraps out-of-range values, so the column is built and range-checked here | same |
 | one more nesting level: `list<struct>`, `list<list>`, `struct<list>`, `struct<struct>` | plain arrays and objects at every level, with nulls distinguished at every level. A third level stays refused | `packages/frame-arrow/test/nesting.test.ts`, `packages/frame-parquet/test/nesting.test.ts` |
 | `map` (Parquet MAP) | an array of `[key, value]` pairs in stored order. Arrow JS's `MapRow` and hyparquet's object both turn keys into strings, reorder integer-like keys and drop repeated ones, so neither is used | `packages/frame-arrow/test/map.test.ts`, `packages/frame-parquet/test/map.test.ts` |
+| `decimal128` (Parquet DECIMAL) | the exact decimal text with every fraction digit, e.g. `"1.10"`. Arrow JS returns the four 32-bit words and hyparquet a rounded `number`, so neither is used | `packages/frame-arrow/test/decimal.test.ts`, `packages/frame-parquet/test/decimal.test.ts` |
 
-These hold at every nesting level: a `date32`, timestamp (any unit) or `uint64` inside a list or a struct reads as the same value. (Until issue #205 a nested millisecond or microsecond timestamp read as epoch milliseconds in a `number`, which is not exact.) Still open, each needing its own decision on the cell value: `time32/64` and `decimal128`.
+These hold at every nesting level: a `date32`, timestamp (any unit) or `uint64` inside a list or a struct reads as the same value. (Until issue #205 a nested millisecond or microsecond timestamp read as epoch milliseconds in a `number`, which is not exact.) Still open, each needing its own decision on the cell value: `time32/64`.
 
 ## Open risks
 

@@ -67,7 +67,7 @@ grouped.toRows(); // materializes here
 
 `bool`, `int8`…`int32`, `uint8`…`uint32`, `int64`, `uint64`, `float32`,
 `float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
-`timestamp_ns`, `date32`, and `list`, `struct` or `map` of those, up to two
+`timestamp_ns`, `date32`, `decimal128`, and `list`, `struct` or `map` of those, up to two
 levels deep (`list<struct<...>>`, `struct<list<...>>`, `map<utf8, list<...>>`).
 
 | Column | A cell reads as | In `toCSV()` |
@@ -75,6 +75,7 @@ levels deep (`list<struct<...>>`, `struct<list<...>>`, `map<utf8, list<...>>`).
 | `date32` | the stored day count: a `number` of days since 1970-01-01 | `2024-03-01` |
 | `timestamp_ms`/`_us`/`_ns` | the stored epoch value in that unit, a `bigint` | ISO 8601, `Z` |
 | `int64`, `uint64` | `bigint` | decimal |
+| `decimal128` | the exact decimal text with every fraction digit: `"1.10"` for scale 2 | the same text |
 | `map` | an array of `[key, value]` pairs, in stored order | JSON |
 
 `new Map(cell)` gives a lookup by key. The pairs keep what an object or a
@@ -87,8 +88,8 @@ such a cell as JSON, with every `bigint` as a string.
 
 `series.toDates()` turns a timestamp or `date32` column into `Date`s (for a
 date, UTC midnight). To build a day count from a `Date`, use
-`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal
-and a third nesting level still throw `UnsupportedTypeError`.
+`Math.floor(date.getTime() / 86400000)`. date64, time, duration,
+decimal256 and a third nesting level still throw `UnsupportedTypeError`.
 
 A list or struct cell is a plain array or object at every level. In
 `frame.schema`, a `list` column has its item type in `itemDType` (a tag) and
@@ -96,7 +97,8 @@ A list or struct cell is a plain array or object at every level. In
 types in `mapKey` and `mapValue`.
 
 If you `switch` over the exported `DType` type exhaustively, add cases for
-`"date32"`, `"timestamp_ns"`, `"uint64"` and `"map"`.
+`"date32"`, `"timestamp_ns"`, `"uint64"`, `"map"` and
+`"decimal128"`.
 
 ## Traps
 
@@ -126,6 +128,13 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 - **Dates are day counts in expressions too:** `col("d").gte(19783)`.
   Comparing a `date32` column with a timestamp column compares days with
   milliseconds; nothing converts for you. `fn.month` accepts both.
+- **decimal128 cells are text,** so `"9.00" < "10.00"` is false in your own
+  code. Inside a Frame they go by value: `sortBy`, `join`, `groupBy` and
+  comparisons (`col("price").gt(9)`, `.eq("10.0")`) are exact. Arithmetic,
+  `fn.sum`/`mean`/`stddev`, `cast` and `toTensor` throw on a decimal column;
+  convert it yourself, for example with `toArray().map(Number)`, which rounds.
+  A new value (`fillNull`) may be text, a `bigint` or a number, and must fit
+  the column's precision and scale.
 - **uint64 never wraps:** arithmetic on two 64-bit integer columns, at least
   one of them `uint64`, stays exact and throws if a result is outside
   0…2^64−1. Cast to `int64` or `float64` first if you need negatives.

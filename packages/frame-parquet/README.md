@@ -73,13 +73,20 @@ of entry points by design (deviation from issue #20's sketch, documented).
   values: `{ day: { $gte: 19783 } }`, not a `Date` or a string.
 - **Nanosecond timestamps keep only "UTC or not".** A column with any
   timezone is written as UTC-adjusted and reads back with timezone `UTC`; a
-  naive one stays naive. INT96 and DECIMAL columns still throw.
+  naive one stays naive. INT96 columns still throw.
 - **TIME columns have no type of their own.** With only the logical annotation
   (what pyarrow writes) they read as the raw count in an `int32` or `int64`
   column; with the older `TIME_MILLIS`/`TIME_MICROS` annotation they throw.
 - **MAP columns read as arrays of `[key, value]` pairs** (`map`), so keys keep
   their type and order and repeated keys are not lost. Lists, structs and maps
-  may be nested two levels deep. A `filter` on a MAP column is not supported.
+  may be nested two levels deep. A `filter` on a MAP column that
+  is read throws.
+- **DECIMAL columns read as exact decimal text** (`decimal128`, up to 38
+  digits), and are written as DECIMAL in 16 bytes. A `filter` on a DECIMAL
+  column that is read throws; read it and use the Frame's own `filter`, which
+  compares exactly. Files written here carry no minimum and maximum for such
+  columns, so a reader cannot skip row groups by them. DECIMAL stored as
+  BYTE_ARRAY still throws.
 - **Data page version 2.0:** nested columns in files written with it
   (`data_page_version="2.0"` in pyarrow, not its default) often throw, above
   all lists of structs. hyparquet cannot read them yet.
