@@ -66,9 +66,10 @@ import {
   type ParquetParsers,
   type ParquetQueryFilter,
 } from "hyparquet";
+import { withoutCutText } from "./cut-text.ts";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { withoutCutText, withoutNullMatches } from "./filter.ts";
+import { withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector } from "./vector-build.ts";
 
