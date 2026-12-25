@@ -7,14 +7,15 @@
  * key under the rules the join compares keys with (numbers by value, timestamps by instant).
  */
 import { DataType, type Field } from "apache-arrow";
-import { describeField, type DType, dtypeLabel, type FieldDescriptor, isNumericDType } from "./dtype.ts";
+import { describeField, type DType, dtypeLabel, type FieldDescriptor, isNestedType, isNumericDType, mapEntryFields } from "./dtype.ts";
 import { bigintSafeReplacer } from "./safe-json.ts";
 
 const NANOS_PER_UNIT: Partial<Record<DType, bigint>> = { timestamp_ms: 1_000_000n, timestamp_us: 1_000n, timestamp_ns: 1n };
 
 /**
  * Text that is the same for two keys exactly when they are equal: numbers by exact value whatever their type (int64 `1n`
- * is float64 `1.0`, but no key is rounded), two timestamps by instant, lists and structs by their contents.
+ * is float64 `1.0`, but no key is rounded), two timestamps by instant, lists, structs and maps by their contents (maps by
+ * their pairs in stored order).
  * `other` is the type of the column that the key is compared with.
  */
 export function keyText(value: unknown, type: DataType, other: DataType = type): string {
@@ -30,6 +31,12 @@ export function keyText(value: unknown, type: DataType, other: DataType = type):
       return `${JSON.stringify(f.name)}:${keyText((value as Record<string, unknown>)[f.name], f.type, otherField?.type)}`;
     });
     return `{${fields.join(",")}}`;
+  }
+  if (DataType.isMap(type)) {
+    const own = mapEntryFields(type);
+    const others = DataType.isMap(other) ? mapEntryFields(other) : own;
+    const pairs = (value as [unknown, unknown][]).map((pair) => pair.map((v, k) => keyText(v, (own[k] as Field).type, (others[k] as Field).type)));
+    return `<${pairs.map(([k, v]) => `${k}=>${v}`).join(",")}>`;
   }
   let v = value;
   if (DataType.isTimestamp(type)) {
@@ -68,7 +75,7 @@ function convertExact(value: unknown, fromField: FieldDescriptor, toField: Field
   if (value === null || value === undefined) return null;
   const from = fromField.dtype;
   const to = toField.dtype;
-  if (from !== to && [from, to].some((d) => d === "list" || d === "struct")) return undefined;
+  if (from !== to && [fromField, toField].some((f) => isNestedType(f.arrowType))) return undefined;
   if (from === "list") {
     const [a, b] = [fromField, toField].map((f) => describeField(f.arrowType.children[0] as Field)) as [FieldDescriptor, FieldDescriptor];
     const items = (value as unknown[]).map((v) => convertExact(v, a, b));
@@ -79,6 +86,11 @@ function convertExact(value: unknown, fromField: FieldDescriptor, toField: Field
     if (a.length !== b.length || a.some((f, k) => f.name !== b[k]?.name)) return undefined;
     const cells = a.map((f, k) => convertExact((value as Record<string, unknown>)[f.name], f, b[k] as FieldDescriptor));
     return cells.includes(undefined) ? undefined : Object.fromEntries(a.map((f, k) => [f.name, cells[k]]));
+  }
+  if (from === "map") {
+    const [a, b] = [fromField, toField].map((f) => [f.mapKey, f.mapValue]) as [FieldDescriptor[], FieldDescriptor[]];
+    const pairs = (value as unknown[][]).map((pair) => pair.map((v, k) => convertExact(v, a[k] as FieldDescriptor, b[k] as FieldDescriptor)));
+    return pairs.some((pair) => pair.includes(undefined)) ? undefined : pairs;
   }
   if (from === to || (isString(from) && isString(to))) return value;
 

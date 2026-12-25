@@ -7,8 +7,8 @@
  * The spike froze this list so that it is never expanded silently. `date32`,
  * `timestamp_ns` and `uint64` were added explicitly by owner decision (issue
  * #174, recorded in the spike), each with a pyarrow oracle test; so was one
- * more nesting level, a list or struct inside a list or struct. Still
- * deferred, one decision each: date64, time32/64, duration, decimal128, map,
+ * more nesting level (a list or struct inside a list or struct) and `map`.
+ * Still deferred, one decision each: date64, time32/64, duration, decimal128,
  * a third nesting level, delta dictionaries, large_utf8/large_list.
  */
 import {
@@ -55,7 +55,8 @@ export type DType =
   | "timestamp_ns"
   | "date32"
   | "list"
-  | "struct";
+  | "struct"
+  | "map";
 
 /** Human-readable rendering used in error messages and Field.describe(). */
 export interface FieldDescriptor {
@@ -70,23 +71,36 @@ export interface FieldDescriptor {
   readonly item?: FieldDescriptor;
   /** Fields of the nested struct; only set for dtype === "struct". */
   readonly structFields?: readonly FieldDescriptor[];
+  /** Key and value types; only set for dtype === "map". */
+  readonly mapKey?: FieldDescriptor;
+  readonly mapValue?: FieldDescriptor;
   /** apache-arrow's own DataType, for escape-hatch access. */
   readonly arrowType: DataType;
 }
 
-/** How many list/struct levels a column may have: `list<struct<...>>` is two. */
+/** How many list/struct/map levels a column may have: `list<struct<...>>` is two. */
 const MAX_NESTING = 2;
 
 export class UnsupportedTypeError extends TypeError {
   constructor(columnName: string, arrowType: DataType) {
     super(
       `column "${columnName}" has Arrow type ${arrowType.toString()} which @johnhenry/math-plus-frame-arrow v1 does not support ` +
-        `(deferred: date64, time32/64, duration, decimal128, map, more than ${MAX_NESTING} levels of nesting, ` +
+        `(deferred: date64, time32/64, duration, decimal128, more than ${MAX_NESTING} levels of nesting, ` +
         `delta dictionaries, large_utf8/large_list — see docs/spikes/arrow-parity.md). ` +
         `Cast or drop this column in Arrow/pyarrow before loading it into a Frame.`,
     );
     this.name = "UnsupportedTypeError";
   }
+}
+
+/** True for the types whose cells hold other cells. */
+export function isNestedType(type: DataType): boolean {
+  return DataType.isList(type) || DataType.isStruct(type) || DataType.isMap(type);
+}
+
+/** The key field and the value field of a map type. Their names vary between writers, so they are found by position. */
+export function mapEntryFields(type: DataType): [Field, Field] {
+  return ((type.children[0] as Field).type as DataType).children as [Field, Field];
 }
 
 /** Classify an Arrow DataType into Frame's v1 DType tag, or throw. */
@@ -149,13 +163,18 @@ function describe(field: Field, column: Field, depth: number): FieldDescriptor {
     if (type.unit === 0 /* DAY */) return { ...base, dtype: "date32" };
     throw new UnsupportedTypeError(field.name, type); // date64 (milliseconds) deferred
   }
-  if (DataType.isList(type) || DataType.isStruct(type)) {
+  if (isNestedType(type)) {
     if (depth === MAX_NESTING) throw new UnsupportedTypeError(column.name, column.type);
     if (DataType.isList(type)) {
       const item = describe(type.children[0] as Field, column, depth + 1);
       return { ...base, dtype: "list", itemDType: item.dtype, item };
     }
-    const structFields = type.children.map((child: Field) => describe(child, column, depth + 1));
+    if (DataType.isMap(type)) {
+      const [mapKey, mapValue] = mapEntryFields(type).map((f) => describe(f, column, depth + 1)) as [FieldDescriptor, FieldDescriptor];
+      if (isNestedType(mapKey.arrowType)) throw new UnsupportedTypeError(column.name, column.type);
+      return { ...base, dtype: "map", mapKey, mapValue };
+    }
+    const structFields = (type.children as Field[]).map((child) => describe(child, column, depth + 1));
     return { ...base, dtype: "struct", structFields };
   }
   throw new UnsupportedTypeError(field.name, type);
@@ -208,7 +227,8 @@ export function arrowTypeFor(
     case "list":
       return new List(new Field("item", opts.itemType ?? new Float64(), true));
     case "struct":
-      throw new Error("arrowTypeFor(struct) requires explicit Struct field construction; not supported generically");
+    case "map":
+      throw new Error(`arrowTypeFor(${dtype}) requires explicit field construction; not supported generically`);
     default: {
       const exhaustive: never = dtype;
       throw new Error(`unknown dtype "${exhaustive as string}"`);
@@ -245,8 +265,9 @@ export function dtypeLabel(d: FieldDescriptor): string {
     const unit = d.dtype.slice("timestamp_".length);
     return d.timezone ? `timestamp[${unit}, ${d.timezone}]` : `timestamp[${unit}]`;
   }
-  if (d.dtype === "list") return `list<${d.item?.item || d.item?.structFields ? dtypeLabel(d.item) : d.itemDType}>`;
+  if (d.dtype === "list") return `list<${d.item && isNestedType(d.item.arrowType) ? dtypeLabel(d.item) : d.itemDType}>`;
   if (d.dtype === "struct") return `struct<${(d.structFields ?? []).map((f) => `${f.name}: ${dtypeLabel(f)}`).join(", ")}>`;
+  if (d.mapKey && d.mapValue) return `map<${dtypeLabel(d.mapKey)}, ${dtypeLabel(d.mapValue)}>`;
   if (d.dtype === "dictionary") return "dictionary<utf8>";
   return d.dtype;
 }
