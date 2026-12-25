@@ -1,10 +1,10 @@
-/** A column of a `concat` is nullable when it is nullable in any of the frames (issue #237). */
+/** A column of a `concat` is nullable when it is nullable in any of the frames, and the table says what `.schema` says (issue #237). */
 import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { type DataType, Dictionary, Field, Int32, List, Map_, Schema, Struct, Table, Utf8 } from "apache-arrow";
-import { col, Frame, lit } from "../src/index.ts";
+import { col, desc, fn, Frame, lit } from "../src/index.ts";
 import { buildVector } from "../src/vector-build.ts";
 
 const list = (nullable: boolean, type: DataType = new Int32()) => new List(new Field("item", type, nullable));
@@ -66,4 +66,59 @@ test("concat keeps the metadata of the first schema and does not change the fram
   const [strict, loose] = [frameOf(struct(false), [{ x: 1, y: "a" }], false), frameOf(struct(true), [null], true)];
   assert.equal(strict.concat(loose).toArrow().schema.metadata.get("from"), "false");
   assert.deepEqual([flags(field(strict)), flags(field(loose))], [[false, false, true], [true, true, true]]);
+});
+
+test("a map's entries and keys do not become nullable: Arrow does not allow it", () => {
+  const withFlags = (entries: boolean, key: boolean, value: boolean) =>
+    new Map_(new Field("entries", new Struct([new Field("key", new Utf8(), key), new Field("value", new Int32(), value)]), entries) as never) as unknown as DataType;
+  const [good, bad] = [frameOf(withFlags(false, false, false), [[["a", 1]]], true), frameOf(withFlags(true, true, true), [[["b", null]]], true)];
+  for (const both of [good.concat(bad), bad.concat(good)]) {
+    assert.deepEqual(flags(field(both)), [true, false, false, true]);
+    assert.deepEqual(both.getSeries("v").toArray(), both.toRows().map((row) => row.v));
+    assert.deepEqual(flags(field(Frame.fromIPC(both.toIPC()))), [true, false, false, true]);
+  }
+});
+
+test("after every step, .schema, toArrow() and the file agree on what is nullable", async () => {
+  for (const [name, [typeOf, cell]] of Object.entries(CASES)) {
+    for (const inner of [false, true]) {
+      const f = frameOf(typeOf(inner), [cell, cell], false);
+      const other = f.rename({ v: "w" });
+      const steps: Record<string, Frame> = {
+        filter: f.filter(lit(true)),
+        "filter, no rows": f.filter(lit(false)),
+        sortBy: f.sortBy(desc("id")),
+        withColumns: f.withColumns({ n: lit(1), c: col("v") }),
+        dropNull: f.dropNull(),
+        fillNull: f.fillNull({ id: 0 }),
+        rename: f.rename({ v: "u" }),
+        select: f.select("v"),
+        "limit after filter": f.filter(lit(true)).limit(1),
+        aggregate: f.groupBy("id").aggregate({ n: fn.count() }),
+        inner: f.join(other, { on: "id" }),
+        left: f.join(other, { on: "id", how: "left" }),
+        right: f.join(other, { on: "id", how: "right" }),
+        outer: f.join(other, { on: "id", how: "outer" }),
+        "concat with filter": f.concat(f.filter(lit(true))),
+        "concat with sortBy": f.concat(f.sortBy("id")),
+        lazy: await Frame.fromLazySource(f.toArrow().schema, async () => f.filter(lit(true)).toArrow()).filter(lit(true)).collectAsync(),
+      };
+      for (const [step, frame] of Object.entries(steps)) {
+        const label = `${name}, ${inner}, ${step}`;
+        const planned = frame.schema.map((d) => flags(new Field(d.name, d.arrowType, d.nullable)));
+        assert.deepEqual((frame.toArrow().schema.fields as Field[]).map(flags), planned, label);
+        if (name.includes("dictionary") && step.startsWith("concat")) continue; // issue #236
+        const read = Frame.fromIPC(frame.toIPC());
+        assert.deepEqual((read.toArrow().schema.fields as Field[]).map(flags), planned, `${label}: file`);
+        assert.deepEqual(read.toRows(), frame.toRows(), label);
+      }
+      assert.deepEqual(flags(field(steps.filter as Frame)), flags(new Field("v", typeOf(inner), false)), name);
+    }
+  }
+});
+
+test("a column with nulls is written as nullable, also when its source says that it is not", async () => {
+  const lying = frameOf(new Int32(), [1, null], false);
+  const lazy = await Frame.fromLazySource(lying.toArrow().schema, async () => lying.toArrow()).collectAsync();
+  for (const frame of [lying.filter(lit(true)), lazy]) assert.equal(field(Frame.fromIPC(frame.toIPC())).nullable, true);
 });

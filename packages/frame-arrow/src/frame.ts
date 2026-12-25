@@ -10,6 +10,7 @@ import { parseCsvToColumns } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
+import { withNullability } from "./nullable.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -178,7 +179,7 @@ export class Frame {
    * is unchanged — `collect()` returns `this`).
    */
   collect(): Frame {
-    if (!this.cachedTable) this.cachedTable = collectPlan(this.plan);
+    if (!this.cachedTable) this.cachedTable = withNullability(collectPlan(this.plan), planArrowSchema(this.plan));
     return this;
   }
 
@@ -193,7 +194,7 @@ export class Frame {
    * `lengthAsync()`/etc. twins of each one.
    */
   async collectAsync(): Promise<Frame> {
-    if (!this.cachedTable) this.cachedTable = await collectPlanAsync(this.plan);
+    if (!this.cachedTable) this.cachedTable = withNullability(await collectPlanAsync(this.plan), planArrowSchema(this.plan));
     return this;
   }
 
