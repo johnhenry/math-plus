@@ -22,12 +22,13 @@ import {
   type FieldDescriptor,
 } from "./dtype.ts";
 import { Frame } from "./frame.ts";
+import { bigintSafeReplacer } from "./safe-json.ts";
 import { buildVector } from "./vector-build.ts";
 
 function groupKey(v: unknown): string {
   if (v === null || v === undefined) return " null";
   if (typeof v === "bigint") return `b:${v}`;
-  if (typeof v === "object") return `o:${JSON.stringify(v)}`;
+  if (typeof v === "object") return `o:${JSON.stringify(v, bigintSafeReplacer)}`;
   return `${typeof v}:${String(v)}`;
 }
 

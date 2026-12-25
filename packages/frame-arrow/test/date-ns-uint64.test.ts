@@ -137,6 +137,13 @@ test("nanosecond values that round to the same millisecond float stay distinct i
   assert.deepEqual(nanos.join(micros, { on: "ns" }).getSeries("ns").toArray(), [-2000n]);
 });
 
+test("unique() and valueCounts() work on a list or struct that holds a bigint", () => {
+  const type = new List(new Field("item", new TimestampMicrosecond(null), true));
+  const frame = Frame.fromArrow(new Table({ l: buildVector([[1n, null], null, [1n, null], [2n ** 62n + 1n]], type) }));
+  assert.deepEqual(frame.getSeries("l").unique().toArray(), [[1n, null], null, [2n ** 62n + 1n]]);
+  assert.deepEqual(frame.getSeries("l").valueCounts().toRows()[0], { value: [1n, null], count: 2n });
+});
+
 test("sortBy orders a timestamp_us by its exact value", () => {
   const near = [2n ** 62n + 1n, 2n ** 62n, 2n ** 62n + 2n]; // one value as epoch milliseconds
   const frame = Frame.fromArrow(
