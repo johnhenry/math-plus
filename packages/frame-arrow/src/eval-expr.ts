@@ -257,7 +257,6 @@ export function reduceGroup(op: AggOp, values: readonly unknown[] | null, indice
     const v = (values as readonly unknown[])[i];
     if (v !== null && v !== undefined) raw.push(v);
   }
-  if (raw.some((v) => v instanceof DecimalValue)) throw new Error(`fn.${op}() does not support decimal128 columns`);
   const allBigint = raw.length > 0 && raw.every((v) => typeof v === "bigint");
   if (op === "sum") {
     if (raw.length === 0) return allBigint ? 0n : 0;
@@ -276,8 +275,18 @@ export function reduceGroup(op: AggOp, values: readonly unknown[] | null, indice
   throw new Error(`reduceGroup: unhandled op "${op}"`);
 }
 
+/** The values that an aggregate reduces, or null for a bare `fn.count()`. */
+export function aggregateInput(agg: AggExpr, table: Table): unknown[] | null {
+  if (!agg.inner) return null;
+  // by type, so that a column or group of nulls is refused as well
+  if (agg.op !== "count" && DataType.isDecimal(inferExprType(agg.inner, table.schema))) {
+    throw new Error(`fn.${agg.op}() does not support decimal128 columns`);
+  }
+  return evalRowwise(agg.inner, table);
+}
+
 export function evalAggregateScalar(agg: AggExpr, table: Table): unknown {
-  const values = agg.inner ? evalRowwise(agg.inner, table) : null;
+  const values = aggregateInput(agg, table);
   const allIndices = Array.from({ length: table.numRows }, (_, i) => i);
   return reduceGroup(agg.op, values, allIndices);
 }

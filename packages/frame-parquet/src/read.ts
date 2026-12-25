@@ -68,7 +68,7 @@ import {
 } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { arrowTypeFor, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
+import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
@@ -83,7 +83,8 @@ function unreachableParser(kind: string): () => never {
 /**
  * The metadata to read rows with: the file's own, minus the MAP and DECIMAL annotations in the columns `names`. hyparquet
  * turns an annotated map into an object, which makes every key a string, puts integer-like keys first and keeps only
- * the last of repeated keys, and an annotated decimal into a rounded `number`. Without the annotation a map arrives as what it is on disk, a struct with one repeated
+ * the last of repeated keys, and an annotated decimal into a rounded `number`. Without the annotation a map arrives
+ * as what it is on disk, a struct with one repeated
  * group of keys and values, and a decimal as its unscaled integer or its bytes. {@link fromStored} converts both.
  */
 function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: ReadonlySet<string>): FileMetaData {
@@ -91,8 +92,7 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   const schema = metadata.schema.map((e, i) => {
     if (!inside[i - 1]) return e;
     if (e.converted_type === "MAP") return { ...e, converted_type: undefined };
-    const decimal = e.converted_type === "DECIMAL" || e.logical_type?.type === "DECIMAL";
-    return decimal ? { ...e, converted_type: undefined, logical_type: undefined } : e;
+    return isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
   return { ...metadata, schema };
 }
@@ -120,11 +120,11 @@ function fromStored(value: unknown, type: DataType): unknown {
     const cell = value as Record<string, unknown>;
     return Object.fromEntries((type.children as Field[]).map((f) => [f.name, fromStored(cell[f.name], f.type)]));
   }
-  const [, valueField] = ((type.children[0] as Field).type as DataType).children as [Field, Field];
+  const [keyField, valueField] = ((type.children[0] as Field).type as DataType).children as [Field, Field];
   const [entries] = Object.values(value as Record<string, Record<string, unknown>[]>); // the only child of the MAP group
   return (entries ?? []).map((entry) => {
     const [key, item] = Object.values(entry);
-    return [key, fromStored(item, valueField.type)];
+    return [fromStored(key, keyField.type), fromStored(item, valueField.type)];
   });
 }
 

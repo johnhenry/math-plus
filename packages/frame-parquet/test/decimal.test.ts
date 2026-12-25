@@ -3,7 +3,7 @@
  * back as DECIMAL. pyarrow is the oracle in both directions.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
@@ -11,6 +11,7 @@ import { makeTest } from "../../../test/harness.ts";
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { type DataType, Decimal, Field, Int32, List, Map_, Struct, Table, Utf8 } from "apache-arrow";
 import { asyncBufferFromFile, parquetMetadataAsync, type SchemaElement } from "hyparquet";
+import { parquetWriteBuffer } from "hyparquet-writer";
 import { Frame, lit } from "@johnhenry/math-plus-frame-arrow";
 import { mapLeafElement, readParquet, scanParquetLazy, UnsupportedParquetTypeError, writeParquet } from "../src/index.ts";
 import { buildVector } from "../src/vector-build.ts";
@@ -105,6 +106,30 @@ test("DECIMAL mapping: up to 38 digits; wider ones and BYTE_ARRAY are refused", 
   }
 });
 
+test("a map with decimal keys round-trips", async () => {
+  await withDir(async (dir) => {
+    const path = join(dir, "k.parquet");
+    const entry = new Struct([new Field("key", dec(5, 2), false), new Field("value", dec(5, 1), true)]);
+    const type = new Map_(new Field("entries", entry, false) as never) as unknown as DataType;
+    await writeParquet(Frame.fromArrow(new Table({ m: buildVector([[[110n, 15n], [-5n, null]], null, []], type) })), path);
+    assert.deepEqual(cells(await readParquet(path)), { m: [[["1.10", "1.5"], ["-0.05", null]], null, []] });
+  });
+});
+
+test("a DECIMAL in INT32 or INT64 with only the logical annotation reads as a decimal", async () => {
+  await withDir(async (dir) => {
+    const path = join(dir, "l.parquet");
+    const element = (name: string, type: "INT32" | "INT64"): SchemaElement =>
+      ({ name, type, repetition_type: "OPTIONAL", logical_type: { type: "DECIMAL", precision: 9, scale: 2 } }) as SchemaElement;
+    const schema = [{ name: "root", num_children: 2 }, element("i", "INT32"), element("l", "INT64")];
+    const columnData = [{ name: "i", data: [110, null, -5] }, { name: "l", data: [110n, null, -5n] }];
+    writeFileSync(path, new Uint8Array(parquetWriteBuffer({ schema, columnData })));
+    const read = await readParquet(path);
+    assert.deepEqual(cells(read), { i: ["1.10", null, "-0.05"], l: ["1.10", null, "-0.05"] });
+    assert.deepEqual(read.schema.map((f) => [f.dtype, f.precision, f.scale]), [["decimal128", 9, 2], ["decimal128", 9, 2]]);
+  });
+});
+
 test("pyarrow oracle: decimals in both directions, stored as INT32, INT64 and bytes", oracle, async () => {
   await withDir(async (dir) => {
     const at = (name: string) => join(dir, name);
@@ -123,6 +148,9 @@ t = pa.table({
   "map": pa.array([[("a", D("1.25")), ("b", None)], None, [], [("", D("-0.01"))]], pa.map_(pa.string(), d(4, 2))),
 })
 pq.write_table(t, at("bytes.parquet"), row_group_size=3)
+k = pa.table({"m": pa.array([[(D("1.10"), D("1.5")), (D("-0.05"), None)], None, []], pa.map_(d(5, 2), d(5, 1)))})
+pq.write_table(k, at("keys-bytes.parquet"))
+pq.write_table(k, at("keys-ints.parquet"), store_decimal_as_integer=True)
 pq.write_table(t, at("ints.parquet"), store_decimal_as_integer=True)
 ref = pq.read_table(at("bytes.parquet")) # the types as pyarrow reads them from its own file
 def same(path, want):
@@ -136,5 +164,8 @@ print(json.dumps([same(at("ours.parquet"), t), same(at("many.parquet"), pa.conca
     assert.deepEqual(result, [NAMES.map(() => true), NAMES.map(() => true), 700]);
     assert.deepEqual(cells(await readParquet(at("bytes.parquet"))), ROWS);
     assert.deepEqual(cells(await readParquet(at("ints.parquet"))), ROWS);
+    for (const file of ["keys-bytes.parquet", "keys-ints.parquet"]) {
+      assert.deepEqual(cells(await readParquet(at(file))), { m: [[["1.10", "1.5"], ["-0.05", null]], null, []] }, file);
+    }
   });
 });

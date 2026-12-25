@@ -103,6 +103,9 @@ export interface ParquetColumnType {
   readonly nestedArrowType?: DataType;
 }
 
+/** Whether a column has the legacy DECIMAL annotation, the logical one, or both. */
+export const isDecimal = (e: SchemaElement): boolean => e.converted_type === "DECIMAL" || e.logical_type?.type === "DECIMAL";
+
 /** A DECIMAL column of at most 38 digits, whatever physical type holds its unscaled integer. */
 function mapDecimal(element: SchemaElement): ParquetColumnType {
   const logical = element.logical_type?.type === "DECIMAL" ? element.logical_type : undefined;
@@ -116,7 +119,6 @@ function mapDecimal(element: SchemaElement): ParquetColumnType {
 
 function mapInt32(element: SchemaElement): ParquetColumnType {
   const { converted_type, logical_type, name } = element;
-  if (converted_type === "DECIMAL") return mapDecimal(element);
   if (converted_type === "INT_8") return { dtype: "int8" };
   if (converted_type === "INT_16") return { dtype: "int16" };
   if (converted_type === "UINT_8") return { dtype: "uint8" };
@@ -138,7 +140,6 @@ function mapInt32(element: SchemaElement): ParquetColumnType {
 
 function mapInt64(element: SchemaElement): ParquetColumnType {
   const { converted_type, logical_type, name } = element;
-  if (converted_type === "DECIMAL") return mapDecimal(element);
   if (converted_type === "TIMESTAMP_MILLIS") return { dtype: "timestamp_ms", timezone: null };
   if (converted_type === "TIMESTAMP_MICROS") return { dtype: "timestamp_us", timezone: null };
   if (logical_type?.type === "TIMESTAMP") {
@@ -172,9 +173,9 @@ export function mapLeafElement(element: SchemaElement): ParquetColumnType {
     case "BOOLEAN":
       return { dtype: "bool" };
     case "INT32":
-      return mapInt32(element);
+      return isDecimal(element) ? mapDecimal(element) : mapInt32(element);
     case "INT64":
-      return mapInt64(element);
+      return isDecimal(element) ? mapDecimal(element) : mapInt64(element);
     case "FLOAT":
       return { dtype: "float32" };
     case "DOUBLE":
@@ -182,7 +183,7 @@ export function mapLeafElement(element: SchemaElement): ParquetColumnType {
     case "BYTE_ARRAY":
       return mapByteArray(element);
     case "FIXED_LEN_BYTE_ARRAY":
-      if (element.converted_type === "DECIMAL" || element.logical_type?.type === "DECIMAL") return mapDecimal(element);
+      if (isDecimal(element)) return mapDecimal(element);
     // falls through
     default:
       throw new UnsupportedParquetTypeError(
@@ -234,6 +235,10 @@ function mapMapGroup(node: SchemaTree, column: string, depth: number): ParquetCo
     throw new UnsupportedParquetTypeError(column, "a MAP group that is not one repeated group of a key and a value");
   }
   if (key.children.length > 0) throw new UnsupportedParquetTypeError(column, "a MAP group whose key is a list, struct or map");
+  // An entry is read as an object, and JavaScript lists a name such as "1" first, before the key.
+  if (Object.keys({ [key.element.name]: 0, [value.element.name]: 0 })[0] !== key.element.name) {
+    throw new UnsupportedParquetTypeError(column, `a MAP group whose value is called "${value.element.name}"`);
+  }
   const keyType = mapInnerField("key", key, column, depth).type as DataType;
   const entries = new Struct([new Field("key", keyType, false), mapInnerField("value", value, column, depth)]);
   return { dtype: "map", nestedArrowType: new Map_(new Field("entries", entries, false) as never) };

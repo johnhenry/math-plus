@@ -103,6 +103,12 @@ test("arithmetic, sums, math functions, casts and tensors refuse a decimal colum
   for (const expr of [col("d").add(1), fn.sum(col("d")).overAll(), fn.mean(col("d")).overAll(), fn.stddev(col("d")).overAll(), fn.sqrt(col("d")), fn.month(col("d"))]) {
     assert.throws(() => frame.withColumns({ x: expr }).toRows(), /numeric operand|decimal128/);
   }
+  // also when there is no value to refuse
+  const empty = column([null], dec(10, 2));
+  for (const agg of [fn.sum(col("d")), fn.mean(col("d")), fn.stddev(col("d"))]) {
+    assert.throws(() => empty.groupBy("d").aggregate({ x: agg }).toRows(), /decimal128/);
+    assert.throws(() => empty.withColumns({ x: agg.overAll() }).toRows(), /decimal128/);
+  }
   assert.throws(() => frame.getSeries("d").cast("float64"), /unsupported cast/);
   await assert.rejects(frame.getSeries("d").toTensor(), /cannot represent|decimal128/);
 });
