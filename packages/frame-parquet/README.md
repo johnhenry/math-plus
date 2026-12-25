@@ -62,6 +62,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   file containing an INT96 column throws immediately even if you never
   select it. The eager `readParquet` path can select *around* an unsupported
   column.
+- **Two columns with one name:** a file that has them throws, unless `columns`
+  leaves that name out. Such a file cannot be read with a `filter`.
 - **No file-level skipping:** neither scan does Hive-partition or
   whole-file pruning; every matched file is read on collect.
 - **Sync accessors on a lazy frame throw** — use `collectAsync()`.

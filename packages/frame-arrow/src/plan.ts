@@ -79,6 +79,7 @@
  * or producing wrong results.
  */
 import { Field, Schema, type Table } from "apache-arrow";
+import { renamed } from "./plan-names.ts";
 import type { Expr } from "./expr.ts";
 import { concatSchema } from "./concat-schema.ts";
 import { inferExprType } from "./schema-infer.ts";
@@ -170,7 +171,7 @@ export function planArrowSchema(node: PlanNode): Schema {
     case "rename": {
       const input = planArrowSchema(node.input);
       const fields = (input.fields as Field[]).map((f) =>
-        node.mapping[f.name] ? f.clone({ name: node.mapping[f.name] }) : f,
+        f.clone({ name: renamed(node.mapping, f.name) }),
       );
       return new Schema(fields, input.metadata);
     }

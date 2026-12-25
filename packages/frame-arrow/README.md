@@ -104,6 +104,17 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 
 - **int64 and uint64 are `bigint` everywhere.** `toRows()` yields `2n`; plain
   `JSON.stringify` on those rows **throws** — use `stringifyRows()`.
+- **Column names are unique, and every name must exist.** A step that would give
+  two columns one name (`join`, `rename`, `aggregate`) throws, as does a table,
+  CSV text or Arrow file that has a name twice. For a CSV header with repeated
+  or several empty names (commas at the end of the lines), give the names:
+  `Frame.fromCSV(text, { header: ["a", "b", "x", "y"] }).drop("x", "y")`.
+  They replace the header row. When the file has no header row, pass
+  `hasHeader: false` too, or the first row of data is taken for one. When a second `join` meets a
+  `_right` from the first, pass another `suffix`. `select`, `drop`, `rename`,
+  `sortBy`, `dropNull`, `groupBy` and `join` throw for a column that does not
+  exist. To drop a column that may be missing:
+  `frame.drop(...["tmp"].filter((name) => frame.columns.includes(name)))`.
 - **Nulls:** comparisons on null return null, so null rows never pass a
   filter. `sortBy` puts nulls last in *both* directions. `fn.count()` counts
   nulls; `sum`/`mean` skip them; `stddev` is sample (ddof=1). Null join keys
