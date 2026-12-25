@@ -10,7 +10,7 @@ import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { type DataType, DateDay, Field, Int32, Int64, List, Map_, Struct, Table, Utf8 } from "apache-arrow";
-import { parquetSchema, type SchemaElement } from "hyparquet";
+import { type ParquetQueryFilter, parquetSchema, type SchemaElement } from "hyparquet";
 import { Frame, lit } from "@johnhenry/math-plus-frame-arrow";
 import { mapTopLevelColumns, readParquet, scanParquetLazy, UnsupportedParquetTypeError, writeParquet } from "../src/index.ts";
 import { buildVector } from "../src/vector-build.ts";
@@ -83,7 +83,8 @@ test("filter: refused on a map column that is read, unchanged on the other colum
   await withDir(async (dir) => {
     const path = join(dir, "f.parquet");
     await writeParquet(sample().withColumns({ i: lit(1) }), path);
-    for (const filter of [{ sm: { $ne: null } }, { $or: [{ i: { $eq: 2 } }, { $and: [{ "st.n": { $eq: 1 } }] }] }]) {
+    const filters: ParquetQueryFilter[] = [{ sm: { $ne: null } }, { $or: [{ i: { $eq: 2 } }, { $and: [{ "st.n": { $eq: 1 } }] }] }];
+    for (const filter of filters) {
       await assert.rejects(readParquet(path, { filter }), /`filter` cannot be used on column "(sm|st)", which holds a map/);
     }
     assert.equal((await readParquet(path, { filter: { i: { $eq: 1 } } })).length, 4);
