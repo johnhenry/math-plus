@@ -1,0 +1,59 @@
+/** `toIPC()` of a frame without rows is a file that pyarrow can open, also with dictionary columns (issue #219). */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeTest } from "../../../test/harness.ts";
+// @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
+const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
+import { Dictionary, Field, Int32, List, RecordBatchFileReader, Struct, Table, Utf8, vectorFromArray } from "apache-arrow";
+import { Frame, lit } from "../src/index.ts";
+import { PYARROW_SKIP_REASON, PYTHON, runPyarrowJson } from "./helpers.ts";
+
+const dictionary = () => new Dictionary(new Utf8(), new Int32());
+const frame = Frame.fromArrow(
+  new Table({
+    i: vectorFromArray([1, 2], new Int32()),
+    d: vectorFromArray(["a", "b"], dictionary()),
+    l: vectorFromArray([["a"], ["b", "c"]], new List(new Field("item", dictionary(), true))),
+    s: vectorFromArray([{ x: "a" }, { x: "b" }], new Struct([new Field("x", dictionary(), true)])),
+  } as never),
+);
+const EMPTY: Record<string, Frame> = {
+  filter: frame.filter(lit(false)),
+  sortBy: frame.limit(0).sortBy("i"),
+  withColumns: frame.slice(2).withColumns({ i: lit(1) }),
+  fillNull: frame.slice(1, 1).fillNull({ i: 0 }),
+  dropNull: frame.slice(1, 1).dropNull(),
+  slice: frame.slice(1, 1),
+  concat: frame.filter(lit(false)).concat(frame.slice(0, 0)),
+};
+
+test("a file without rows has no record batch, and reads back with every column", () => {
+  for (const [name, empty] of Object.entries(EMPTY)) {
+    const bytes = empty.toIPC();
+    assert.equal((RecordBatchFileReader.from(bytes) as unknown as { open(): { numRecordBatches: number } }).open().numRecordBatches, 0, name);
+    const read = Frame.fromIPC(bytes);
+    assert.deepEqual([read.length, read.columns, read.toRows()], [0, empty.columns, []], name);
+    assert.deepEqual(read.sortBy("i").getSeries("l").toArray(), [], name);
+    if (name !== "withColumns") assert.deepEqual(read.concat(frame).toRows(), frame.toRows(), name); // i is float64 there
+  }
+});
+
+test("pyarrow oracle: files without rows", { skip: PYTHON ? false : PYARROW_SKIP_REASON } as { skip?: string | boolean }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "frame-arrow-empty-"));
+  try {
+    for (const [name, empty] of Object.entries(EMPTY)) writeFileSync(join(dir, name), empty.toIPC());
+    const read = runPyarrowJson(`
+import json, os
+import pyarrow as pa
+def read(path):
+    t = pa.ipc.open_file(path).read_all()
+    t.validate(full=True)
+    return [t.num_rows, t.column_names]
+print(json.dumps({n: read(os.path.join(${JSON.stringify(dir)}, n)) for n in os.listdir(${JSON.stringify(dir)})}))`);
+    assert.deepEqual(read, Object.fromEntries(Object.entries(EMPTY).map(([name, empty]) => [name, [0, empty.columns]])));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
