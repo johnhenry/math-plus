@@ -233,7 +233,10 @@ export class Frame {
   }
 
   toIPC(): Uint8Array {
-    return tableToIPC(this.materialize(), "file");
+    const table = this.materialize();
+    // Leave out batches without rows: Arrow writes them without the dictionaries they refer to, or with fewer columns
+    // than the schema has, and pyarrow refuses such a file.
+    return tableToIPC(new Table(table.schema, table.batches.filter((batch) => batch.numRows > 0)), "file");
   }
 
   nullCount(): Record<string, number> {
