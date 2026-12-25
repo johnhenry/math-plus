@@ -29,7 +29,7 @@ import { Zstd } from "@hpcc-js/wasm-zstd";
  * hyparquet-writer's `Compressor` type (`(input: Uint8Array) => Uint8Array`)
  * isn't part of its public `.d.ts` export surface (only `SchemaElement`,
  * `ColumnSource`, `ParquetWriteOptions`, etc. are — checked against
- * hyparquet-writer 0.16.6's `types/index.d.ts`), so it's redeclared locally
+ * hyparquet-writer 0.18.12's `types/index.d.ts`), so it's redeclared locally
  * here to match the documented runtime shape (README's "Advanced Usage" /
  * `compressors: { SNAPPY: snappyCompresss }` example) rather than reaching
  * into an unexported subpath type.

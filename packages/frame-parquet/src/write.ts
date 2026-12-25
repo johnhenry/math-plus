@@ -61,6 +61,8 @@
  * type inference isn't reimplemented here).
  */
 import { writeFile } from "node:fs/promises";
+// @ts-ignore -- the same path from src/ and dist/; with resolveJsonModule, tsc refuses a file outside src/
+import pkg from "../package.json" with { type: "json" };
 import { ByteWriter, ParquetWriter, schemaFromColumnData } from "hyparquet-writer";
 import type { ColumnSource, SchemaElement } from "hyparquet-writer";
 import type { DType, FieldDescriptor, Frame, Series } from "@johnhenry/math-plus-frame-arrow";
@@ -358,6 +360,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   const target = new ByteWriter();
   const writer = new ParquetWriter({
     writer: target,
+    createdBy: `math-plus-frame-parquet version ${pkg.version}`, // not "hyparquet": see withoutCutText in cut-text.ts
     schema: schema ?? schemaFromColumnData({ columnData }),
     codec: HYPARQUET_CODEC[codec],
     compressors,

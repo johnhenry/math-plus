@@ -66,6 +66,7 @@ import {
   type ParquetParsers,
   type ParquetQueryFilter,
 } from "hyparquet";
+import { withoutCutText } from "./cut-text.ts";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { withoutNullMatches } from "./filter.ts";
@@ -92,10 +93,10 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   const inside = tree.children.flatMap((c) => new Array<boolean>(c.count).fill(names.has(c.element.name))); // per element
   const schema = metadata.schema.map((e, i) => {
     if (!inside[i - 1]) return e;
-    if (e.converted_type === "MAP") return { ...e, converted_type: undefined };
-    return isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
+    const isMap = e.converted_type === "MAP" || e.logical_type?.type === "MAP";
+    return isMap || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
-  return { ...metadata, schema };
+  return { ...metadata, schema, row_groups: withoutCutText(metadata.row_groups, metadata.created_by) };
 }
 
 /** The top-level columns a hyparquet filter reads. */
