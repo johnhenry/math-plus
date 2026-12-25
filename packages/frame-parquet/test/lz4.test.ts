@@ -12,7 +12,7 @@ import { FIXTURES_DIR } from "./helpers.ts";
 const TEXTS = Array.from({ length: 400 }, (_, n) => `${(n * 7919) % 10007}:${"ab".repeat(n % 5)}${"x".repeat(n)}`);
 
 for (const writer of ["polars", "duckdb"]) {
-  const file = new URL(`lz4_${writer}.parquet`, FIXTURES_DIR);
+  const file = new URL(`lz4_${writer}.parquet`, FIXTURES_DIR).pathname;
 
   test(`an LZ4_RAW file from ${writer} reads back as the stored values`, async () => {
     const frame = await readParquet(file);
