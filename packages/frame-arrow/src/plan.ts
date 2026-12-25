@@ -147,8 +147,12 @@ export function planArrowSchema(node: PlanNode): Schema {
     case "lazySource":
       return node.schema;
 
-    case "select":
-      return planArrowSchema(node.input).select(node.columns as string[]);
+    case "select": {
+      // Schema.select() keeps the input's order, Table.select() (which execute() uses) the order it is given.
+      const input = planArrowSchema(node.input);
+      const fields = [...new Set(node.columns)].flatMap((name) => (input.fields as Field[]).find((f) => f.name === name) ?? []);
+      return new Schema(fields, input.metadata);
+    }
 
     case "drop": {
       const input = planArrowSchema(node.input);
@@ -229,7 +233,7 @@ export function planArrowSchema(node: PlanNode): Schema {
         const s = schemas[i] as Schema;
         const a = first.names as string[];
         const b = s.names as string[];
-        if (a.length !== b.length || a.some((n, idx) => n !== b[idx])) {
+        if (a.length !== b.length || a.some((n) => !b.includes(n))) {
           throw new Error(
             `Frame.concat: schema mismatch — frame 0 has columns [${a.join(", ")}], frame ${i} has [${b.join(", ")}]`,
           );
