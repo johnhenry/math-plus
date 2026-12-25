@@ -466,7 +466,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       if (nonEmpty.length === 0) return tables[0] as Table;
       // Table.concat() pairs columns by position, but a pruned input may return them in another order than its schema,
       // and groupBy also returns the keys that are not wanted.
-      const names = (nonEmpty[0]?.schema.names as string[]).filter((n) => wanted === "all" || wanted.has(n));
+      const names = planColumnNames(node.inputs[0] as PlanNode).filter((n) => wanted === "all" || wanted.has(n));
       const [first, ...rest] = nonEmpty.map((t) => t.select(names)) as [Table, ...Table[]];
       return rest.length > 0 ? first.concat(...rest) : first;
     }
