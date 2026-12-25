@@ -11,6 +11,7 @@ import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import {
+  type DataType,
   DateMillisecond,
   Field,
   Float64,
@@ -29,9 +30,10 @@ import {
   Vector,
   vectorFromArray,
 } from "apache-arrow";
-import { col, fn, Frame, lit, UnsupportedTypeError } from "../src/index.ts";
+import { col, fn, Frame, lit, Series, UnsupportedTypeError } from "../src/index.ts";
 import { timestampExactAt } from "../src/access.ts";
 import { arrowTypeFor, describeField, dtypeLabel } from "../src/dtype.ts";
+import { buildVector } from "../src/vector-build.ts";
 import { dateVector, PYARROW_SKIP_REASON, PYTHON, runPyarrowJson, timestampVector } from "./helpers.ts";
 
 const MAX_U64 = 18446744073709551615n;
@@ -86,12 +88,13 @@ test("toDates() gives the UTC midnight of a date32 day; other columns still refu
   assert.throws(() => frame.getSeries("u").toDates(), /not a timestamp or date32 column/);
 });
 
-test("date64, second timestamps and list<list> are still refused by name", () => {
+test("date64, second timestamps and list<list<list>> are still refused by name", () => {
   const date64 = new Vector([makeData({ type: new DateMillisecond(), length: 1, nullCount: 0, data: new BigInt64Array(1) })]);
   const seconds = timestampVector([1n], new TimestampSecond(null));
   assert.throws(() => Frame.fromArrow(new Table({ d64: date64 })).schema, UnsupportedTypeError);
   assert.throws(() => Frame.fromArrow(new Table({ s: seconds })).schema, UnsupportedTypeError);
-  const nested = new List(new Field("item", new List(new Field("item", new Float64(), true)), true));
+  const inner = new List(new Field("item", new Float64(), true));
+  const nested = new List(new Field("item", new List(new Field("item", inner, true)), true));
   assert.throws(() => describeField(new Field("x", nested, true)), UnsupportedTypeError);
 });
 
@@ -133,6 +136,21 @@ test("nanosecond values that round to the same millisecond float stay distinct i
   const micros = Frame.fromArrow(new Table({ ns: timestampVector([-2n, 5n], new TimestampMicrosecond(null)) }));
   const nanos = Frame.fromArrow(new Table({ ns: timestampVector([-2000n, 5001n, null], new TimestampNanosecond(null)) }));
   assert.deepEqual(nanos.join(micros, { on: "ns" }).getSeries("ns").toArray(), [-2000n]);
+});
+
+test("unique() and valueCounts() work on a list or struct that holds a bigint", () => {
+  const type = new List(new Field("item", new TimestampMicrosecond(null), true));
+  const frame = Frame.fromArrow(new Table({ l: buildVector([[1n, null], null, [1n, null], [2n ** 62n + 1n]], type) }));
+  assert.deepEqual(frame.getSeries("l").unique().toArray(), [[1n, null], null, [2n ** 62n + 1n]]);
+  assert.deepEqual(frame.getSeries("l").valueCounts().toRows()[0], { value: [1n, null], count: 2n });
+});
+
+test("sortBy orders a timestamp_us by its exact value", () => {
+  const near = [2n ** 62n + 1n, 2n ** 62n, 2n ** 62n + 2n]; // one value as epoch milliseconds
+  const frame = Frame.fromArrow(
+    new Table({ t: timestampVector(near, new TimestampMicrosecond(null)), v: vectorFromArray([1, 0, 2], new Int32()) }),
+  );
+  assert.deepEqual(frame.sortBy("t").getSeries("v").toArray(), [0, 1, 2]);
 });
 
 test("date32 and uint64 work as group and join keys", () => {
@@ -243,9 +261,16 @@ test("a timestamp_ms/us nested in a struct or list survives every rebuild exactl
     const items = (out.toArrow().getChild("list") as Vector).data[0]?.children[0]?.values as BigInt64Array;
     assert.deepEqual([items[0], items[2], items[3]], [us[0], us[2], us[3]], name);
   }
-  // a cell as toArray() reads it (epoch milliseconds) is accepted too
+  // a nested cell reads as the stored bigint, like a column of its own (it was epoch milliseconds as a number, issue #205)
+  assert.deepEqual(frame.getSeries("plain").toArray(), us.map((v, i) => ({ name: "abcd"[i], us: v, ms: ms[i] })));
+  assert.deepEqual(frame.getSeries("list").toArray(), [[us[0]], [null], [], [us[2], us[3]]]);
+  assert.deepEqual(frame.toRows()[3]?.dated, { d: 0, us: us[3] });
+  assert.match(frame.select("plain").toCSV(), /1700000000123456/);
+  // a cell in the old form (epoch milliseconds) still builds a column
   const cells = frame.slice(0, 3).getSeries("dated");
-  assert.deepEqual(cells.fillNull({ d: 0, us: 0 }).toArray(), cells.toArray());
+  assert.deepEqual(cells.fillNull({ d: 0, us: 0n }).toArray(), cells.toArray());
+  const oldForm = buildVector([{ d: DAY, us: 1700000000123.456 }], frame.toArrow().getChild("dated")?.type as DataType);
+  assert.deepEqual(new Series("s", oldForm).toArray(), [{ d: DAY, us: us[0] }]);
   // and no surviving row at all
   const none = frame.filter(lit(false)).collect();
   assert.deepEqual([none.length, none.getSeries("dated").toArray(), none.getSeries("plain").toArray(), none.getSeries("list").toArray()], [0, [], [], []]);

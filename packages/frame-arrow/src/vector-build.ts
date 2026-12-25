@@ -16,12 +16,16 @@
  * date32 and uint64 are also built from their buffers: Arrow's date builder
  * takes milliseconds or a `Date`, not the day count this package uses, and its
  * 64-bit builder silently wraps a value that does not fit. Both throw here
- * instead when a value is out of range. A list or struct that holds a date32
- * or timestamp is assembled from children built the same way.
+ * instead when a value is out of range. A list or struct that holds a date32,
+ * a timestamp or another list or struct is assembled from children built the
+ * same way.
  */
 import { DataType, type Field, makeData, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
-import { isBufferBuilt, storedColumnToArray } from "./access.ts";
+import { columnToArray, isStoredType } from "./access.ts";
 import { describeField } from "./dtype.ts";
+
+/** Item and field types that Arrow's own list and struct builders must not be given. */
+const needsOwnBuild = (type: DataType): boolean => isStoredType(type) || DataType.isList(type) || DataType.isStruct(type);
 
 /** Build a Vector of the given Arrow type from plain JS values (bigint for timestamps/int64, null for nulls). */
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
@@ -32,8 +36,8 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   if (DataType.isInt(type) && type.bitWidth === 64 && !type.isSigned) {
     return buildFixedWidth(values, type, new BigUint64Array(values.length), toUint64);
   }
-  if (DataType.isList(type) && isBufferBuilt((type.children[0] as Field).type)) return buildListVector(values, type);
-  if (DataType.isStruct(type) && type.children.some((f: Field) => isBufferBuilt(f.type))) return buildStructVector(values, type);
+  if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
+  if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
   // Explicit type always passed — never inference. Safe for utf8 (stays Utf8,
   // not silently dictionary-encoded), int64 (plain Int64 builder handles
   // bigint arrays fine; only the timestamp builder is broken), dictionary,
@@ -99,8 +103,8 @@ function buildFixedWidth<T extends number | bigint>(
   return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
 }
 
-/** Child column of a list or struct. A nested timestamp_ms/us may arrive as the epoch milliseconds a public read of the
- * cell gives (a `number`, with a fraction for microseconds) instead of the stored bigint. */
+/** Child column of a list or struct. A nested timestamp_ms/us may arrive as epoch milliseconds (a `number`, with a
+ * fraction for microseconds) instead of the stored bigint: Arrow's own rows give that, and cells did before issue #205. */
 function buildChild(values: unknown[], type: DataType): unknown {
   let stored = values;
   if (DataType.isTimestamp(type) && type.unit !== 3 /* NANOSECOND */) {
@@ -139,7 +143,7 @@ function buildStructVector(values: readonly unknown[], type: DataType): Vector {
 
 /** Build a new Table containing only the given row indices of `table`, in that order.
  * Used for filter (indices = rows where the predicate is true) and sortBy (indices =
- * the sorted permutation). Rebuilds every surviving column via `storedColumnToArray` +
+ * the sorted permutation). Rebuilds every surviving column via `columnToArray` +
  * `buildVector`, which is why a column must be dtype-supported to survive this path —
  * exactly why pruning it away earlier (never routing it through gatherRows) matters. */
 export function gatherRows(table: Table, indices: readonly number[]): Table {
@@ -147,7 +151,7 @@ export function gatherRows(table: Table, indices: readonly number[]): Table {
   for (const field of table.schema.fields as Field[]) {
     const vector = table.getChild(field.name) as Vector;
     const desc = describeField(field);
-    const values = storedColumnToArray(vector, desc.dtype);
+    const values = columnToArray(vector, desc.dtype);
     const gathered = indices.map((i) => values[i]);
     cols[field.name] = buildVector(gathered, field.type);
   }

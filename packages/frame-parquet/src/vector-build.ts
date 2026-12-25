@@ -14,14 +14,14 @@
  *   read.ts), so no precision is lost feeding them straight into this path.
  * - DATE columns arrive as day counts and are built from an `Int32Array`,
  *   because Arrow's date builder expects milliseconds. A list or struct that
- *   holds a DATE or nanosecond timestamp is assembled from children built the
- *   same way.
+ *   holds a DATE, a timestamp or another list or struct is assembled from
+ *   children built the same way.
  */
 import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 
-/** The item/field types whose Arrow builder would misread the stored value. */
-const needsRawBuild = (type: DataType): boolean =>
-  DataType.isDate(type) || (DataType.isTimestamp(type) && type.unit === 3); /* NANOSECOND */
+/** Item and field types that Arrow's own list and struct builders must not be given. */
+const needsOwnBuild = (type: DataType): boolean =>
+  DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isList(type) || DataType.isStruct(type);
 
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
   if (DataType.isTimestamp(type)) {
@@ -31,8 +31,8 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
     const data = Int32Array.from(values as readonly (number | null | undefined)[], (v) => v ?? 0);
     return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
   }
-  if (DataType.isList(type) && needsRawBuild((type.children[0] as Field).type)) return buildListVector(values, type);
-  if (DataType.isStruct(type) && type.children.some((f: Field) => needsRawBuild(f.type))) return buildStructVector(values, type);
+  if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
+  if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
   return vectorFromArray(values as never[], type as never);
 }
 
@@ -68,7 +68,7 @@ function buildListVector(values: readonly unknown[], type: DataType): Vector {
   const items: unknown[] = [];
   const valueOffsets = new Int32Array(values.length + 1);
   values.forEach((v, i) => {
-    if (v !== null && v !== undefined) for (const item of v as Iterable<unknown>) items.push(item);
+    if (v !== null && v !== undefined) for (const item of v as Iterable<unknown>) items.push(item ?? null);
     valueOffsets[i + 1] = items.length;
   });
   const child = buildVector(items, (type.children[0] as Field).type).data[0];
