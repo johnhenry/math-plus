@@ -53,7 +53,7 @@ import { Field, Schema } from "apache-arrow";
 import { asyncBufferFromFile, parquetMetadataAsync, parquetSchema, type AsyncBuffer } from "hyparquet";
 import { Frame, type Wanted } from "@johnhenry/math-plus-frame-arrow";
 import { READ_PARSERS, readParquetFile, type ReadParquetOptions } from "./read.ts";
-import { globSortedParquetPaths } from "./scan.ts";
+import { concatFiles, globSortedParquetPaths } from "./scan.ts";
 import { arrowTypeFor, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 
 export type ScanParquetLazyOptions = ReadParquetOptions;
@@ -117,5 +117,5 @@ export async function scanParquetLazy(pattern: string, options: ScanParquetLazyO
   const frames = await Promise.all(
     paths.map(async (p) => lazyParquetFrame(await asyncBufferFromFile(p), options)),
   );
-  return frames.length > 1 ? Frame.concat(frames) : (frames[0] as Frame);
+  return concatFiles("scanParquetLazy", paths, frames);
 }

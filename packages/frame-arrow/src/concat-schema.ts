@@ -45,7 +45,7 @@ function advice(name: string, a: Field, b: Field): string {
   }
   const column = JSON.stringify(name);
   return target
-    ? `Convert it where it is not ${target}: Frame.fromArrow(frame.toArrow().assign(new Table({ ${column}: frame.getSeries(${column}).cast("${target}").toVector() }))).`
+    ? `Convert it where it is not ${target}: Frame.fromArrow(frame.toArrow().assign(new Table({ ${column}: frame.getSeries(${column}).cast("${target}").toVector() }))), with Table from "apache-arrow".`
     : `cast() does not convert between these types: build the column again with one type, from frame.getSeries(${column}).toArray(), or leave it out with drop(${column}).`;
 }
 

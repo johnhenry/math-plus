@@ -97,7 +97,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   `{ a: { $ne: null } }` with `$and` to leave them out.
 - **Files with different columns or types:** `scanParquet` and
   `scanParquetLazy` throw when the files do not have the same columns with the
-  same types. Ask for the columns they share with `columns`.
+  same types, also when nothing uses the columns that differ. The error names
+  the files and the `columns` to pass: the ones that all the files share.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.
