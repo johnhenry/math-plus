@@ -107,6 +107,9 @@ function isFillMap(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date);
 }
 
+/** `Table.slice` throws on a table without a record batch, such as `new Table(schema)`. */
+const sliceRows = (table: Table, start: number, end?: number): Table => (table.batches.length === 0 ? table : table.slice(start, end));
+
 export function execute(node: PlanNode, wanted: Wanted): Table {
   switch (node.kind) {
     case "source": {
@@ -219,12 +222,12 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
     case "limit": {
       const input = execute(node.input, wanted);
-      return input.slice(0, Math.min(node.n, input.numRows));
+      return sliceRows(input, 0, Math.min(node.n, input.numRows));
     }
 
     case "slice": {
       const input = execute(node.input, wanted);
-      return input.slice(node.start, node.end);
+      return sliceRows(input, node.start, node.end);
     }
 
     case "dropNull": {
