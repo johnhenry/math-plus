@@ -5,7 +5,7 @@
  * v1-supported dtype, zstd-compressed input, column projection, filter
  * correctness, dictionary-column-decodes-as-utf8 (documented v1
  * simplification), list<T>/struct<...> columns with nulls at every level
- * (issue #30), and the clear-throw on a still-unsupported nested (MAP)
+ * (issue #30), and reading around a MAP
  * column.
  */
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { readParquet, UnsupportedParquetTypeError } from "../src/index.ts";
+import { readParquet } from "../src/index.ts";
 import { FIXTURES_DIR } from "./helpers.ts";
 
 interface BasicExpected {
@@ -127,18 +127,7 @@ test("readParquet: dictionary-encoded column decodes as plain utf8 (documented v
   );
 });
 
-test("readParquet: a MAP column throws UnsupportedParquetTypeError naming the column (still unsupported — no frame-arrow map DType)", async () => {
-  await assert.rejects(
-    () => readParquet(new URL("fixtures/nested_map.parquet", import.meta.url).pathname),
-    (err: unknown) => {
-      assert.ok(err instanceof UnsupportedParquetTypeError);
-      assert.match((err as Error).message, /"attrs"/);
-      return true;
-    },
-  );
-});
-
-test("readParquet: selecting around a MAP column avoids the throw (projection happens before the schema check fails on it)", async () => {
+test("readParquet: a MAP column that is not selected is not read", async () => {
   const frame = await readParquet(new URL("fixtures/nested_map.parquet", import.meta.url).pathname, {
     columns: ["id"],
   });

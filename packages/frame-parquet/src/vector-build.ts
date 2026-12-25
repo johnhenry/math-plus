@@ -15,13 +15,13 @@
  * - DATE columns arrive as day counts and are built from an `Int32Array`,
  *   because Arrow's date builder expects milliseconds. A list or struct that
  *   holds a DATE, a timestamp or another list or struct is assembled from
- *   children built the same way.
+ *   children built the same way, and so is every map.
  */
 import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
 const needsOwnBuild = (type: DataType): boolean =>
-  DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isList(type) || DataType.isStruct(type);
+  DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isList(type) || DataType.isStruct(type) || DataType.isMap(type);
 
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
   if (DataType.isTimestamp(type)) {
@@ -33,6 +33,7 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   }
   if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
   if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
+  if (DataType.isMap(type)) return buildMapVector(values as readonly ([unknown, unknown][] | null)[], type);
   return vectorFromArray(values as never[], type as never);
 }
 
@@ -84,4 +85,16 @@ function buildStructVector(values: readonly unknown[], type: DataType): Vector {
       ).data[0],
   );
   return new Vector([makeData({ type, length: values.length, ...validity(values), children } as never)]);
+}
+
+function buildMapVector(values: readonly ([unknown, unknown][] | null | undefined)[], type: DataType): Vector {
+  const pairs = values.flatMap((v) => v ?? []);
+  const valueOffsets = new Int32Array(values.length + 1);
+  values.forEach((v, i) => {
+    valueOffsets[i + 1] = (valueOffsets[i] as number) + (v?.length ?? 0);
+  });
+  const entries = (type.children[0] as Field).type as DataType;
+  const children = (entries.children as Field[]).map((f, k) => buildVector(pairs.map((pair) => pair[k] ?? null), f.type).data[0]);
+  const child = makeData({ type: entries, length: pairs.length, nullCount: 0, children } as never);
+  return new Vector([makeData({ type, length: values.length, ...validity(values), valueOffsets, child } as never)]);
 }
