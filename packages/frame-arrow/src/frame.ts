@@ -6,7 +6,7 @@
 import { type Field, Schema, Table, tableFromIPC, tableToIPC, type Vector } from "apache-arrow";
 import { columnToArray } from "./access.ts";
 import { tableToCSV } from "./csv.ts";
-import { parseCsvToColumns } from "./csv-read.ts";
+import { type FromCsvOptions, parseCsvToColumns } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
@@ -67,9 +67,13 @@ export class Frame {
    * narrowest type every non-empty cell agrees on -- see csv-read.ts's own
    * doc comment for the exact rules). Ragged rows and unterminated quotes
    * throw rather than silently mishandling the input.
+   *
+   * A header row in which a name (or an empty cell) occurs twice throws. Pass
+   * `header` with names to use in place of that row. When the file has no
+   * header row, so that its first row is data, pass `hasHeader: false` too.
    */
-  static fromCSV(text: string): Frame {
-    return Frame.fromArrow(new Table(parseCsvToColumns(text)));
+  static fromCSV(text: string, options: FromCsvOptions = {}): Frame {
+    return Frame.fromArrow(new Table(parseCsvToColumns(text, options)));
   }
 
   /**

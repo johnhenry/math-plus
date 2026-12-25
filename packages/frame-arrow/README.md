@@ -106,7 +106,11 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
   `JSON.stringify` on those rows **throws** — use `stringifyRows()`.
 - **Column names are unique, and every name must exist.** A step that would give
   two columns one name (`join`, `rename`, `aggregate`) throws, as does a table,
-  CSV text or Arrow file that has a name twice. When a second `join` meets a
+  CSV text or Arrow file that has a name twice. For a CSV header with repeated
+  or several empty names (commas at the end of the lines), give the names:
+  `Frame.fromCSV(text, { header: ["a", "b", "x", "y"] }).drop("x", "y")`.
+  They replace the header row. When the file has no header row, pass
+  `hasHeader: false` too, or the first row of data is taken for one. When a second `join` meets a
   `_right` from the first, pass another `suffix`. `select`, `drop`, `rename`,
   `sortBy`, `dropNull`, `groupBy` and `join` throw for a column that does not
   exist. To drop a column that may be missing:

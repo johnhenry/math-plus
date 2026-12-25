@@ -11,7 +11,7 @@ import type { PlanNode } from "./plan.ts";
 const list = (names: readonly string[]): string => names.join(", ");
 
 /** The first name that occurs twice. */
-function repeated(names: readonly string[]): string | undefined {
+export function firstRepeated(names: readonly string[]): string | undefined {
   const seen = new Set<string>();
   return names.find((name) => seen.size === seen.add(name).size);
 }
@@ -24,7 +24,7 @@ function mustExist(step: string, wanted: readonly string[], names: readonly stri
 
 /** Throws when a table from outside has two columns with one name. */
 export function refuseRepeatedNames(step: string, names: readonly string[], advice: string): void {
-  const name = repeated(names);
+  const name = firstRepeated(names);
   if (name !== undefined) throw new Error(`${step}: more than one column is called "${name}" (columns: ${list(names)}). ${advice}`);
 }
 
@@ -63,7 +63,7 @@ export function checkedNames(node: PlanNode): string[] {
       const names = checkedNames(node.input);
       mustExist("rename", Object.keys(node.mapping), names);
       const out = names.map((n) => renamed(node.mapping, n));
-      const twice = repeated(out);
+      const twice = firstRepeated(out);
       if (twice !== undefined) {
         const from = names.filter((_, i) => out[i] === twice).map((n) => `"${n}"`);
         throw new Error(`rename: the columns ${from.join(" and ")} would both be called "${twice}". Rename or drop() one of them first.`);
@@ -107,10 +107,10 @@ export function checkedNames(node: PlanNode): string[] {
       mustExist("join", keys, left, " on the left frame");
       mustExist("join", keys, right, " on the right frame");
       const out = joinNames(left, right, keys, node.options.suffix ?? "_right");
-      const twice = repeated(out);
+      const twice = firstRepeated(out);
       if (twice !== undefined) {
         let n = 2;
-        while (repeated(joinNames(left, right, keys, `_right${n}`)) !== undefined) n++;
+        while (firstRepeated(joinNames(left, right, keys, `_right${n}`)) !== undefined) n++;
         throw new Error(
           `join: the result would have two columns called "${twice}". Pass another suffix for the columns of the right frame, ` +
             `such as suffix: "_right${n}", or rename() the column in one of the frames first.`,
