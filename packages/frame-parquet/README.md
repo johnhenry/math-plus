@@ -83,8 +83,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   is read throws.
 - **DECIMAL columns read as exact decimal text** (`decimal128`, up to 38
   digits), and are written as DECIMAL in 16 bytes. A `filter` on a DECIMAL
-  column that is read throws; read it and use the Frame's own `filter`, which
-  compares exactly. Files written here carry no minimum and maximum for such
+  column throws, also when `columns` leaves it out; read it and use the Frame's
+  own `filter`, which compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
 - **Data page version 2.0:** nested columns in files written with it
