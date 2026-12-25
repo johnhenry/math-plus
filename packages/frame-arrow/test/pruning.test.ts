@@ -1,6 +1,6 @@
 /**
  * Proves column pruning is REAL, not cosmetic: a table carries a "poisoned"
- * column of a dtype this package doesn't support (decimal128 — explicitly
+ * column of a dtype this package doesn't support (date64 — explicitly
  * deferred past v1). If that column is never selected/required by a
  * predicate, it must never be read, type-checked, or throw — exactly the
  * proof plan.ts's module doc comment calls out ("an unreadable/malformed
@@ -14,13 +14,12 @@ import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { Decimal, Float64, Int32, makeData, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
+import { DateMillisecond, Float64, Int32, makeData, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
 import { col, fn, Frame, UnsupportedTypeError } from "../src/index.ts";
 
 function poisonedTable(): Table {
-  const decimalType = new Decimal(2, 38, 128);
   const poisoned = new Vector([
-    makeData({ type: decimalType, length: 4, nullCount: 0, data: new Uint32Array(16) }),
+    makeData({ type: new DateMillisecond(), length: 4, nullCount: 0, data: new BigInt64Array(4) }),
   ]);
   return new Table({
     a: vectorFromArray([1.0, 2.0, 3.0, 4.0], new Float64()),

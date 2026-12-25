@@ -30,7 +30,7 @@
  *
  * Same v1 scope as the read path (see schema.ts's module doc): bool, all
  * int/uint widths, int64/uint64, float32/64, utf8, date32 (DATE),
- * timestamp_ms/us/ns. Nanoseconds have no legacy converted type, so they carry
+ * timestamp_ms/us/ns, decimal128 (DECIMAL in 16 bytes). Nanoseconds have no legacy converted type, so they carry
  * a logical TIMESTAMP annotation, whose UTC flag is set when the column has a
  * timezone. "dictionary"
  * columns are written as plain STRING data (Parquet's own dictionary
@@ -61,7 +61,7 @@
  * type inference isn't reimplemented here).
  */
 import { writeFile } from "node:fs/promises";
-import { parquetWriteBuffer, schemaFromColumnData } from "hyparquet-writer";
+import { ByteWriter, ParquetWriter, schemaFromColumnData } from "hyparquet-writer";
 import type { ColumnSource, SchemaElement } from "hyparquet-writer";
 import type { DType, FieldDescriptor, Frame, Series } from "@johnhenry/math-plus-frame-arrow";
 import { type Compressor, zstdCompressor } from "./zstd.ts";
@@ -101,7 +101,7 @@ interface FieldPlan {
  * the top-level scalar-override cases in {@link planField} and by the
  * list-item/struct-field leaves in {@link schemaElements}, which need the exact
  * same per-leaf type mapping further down. */
-function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, timezone?: string | null): SchemaElement {
+function scalarSchemaElement(name: string, { dtype, nullable, timezone, precision, scale }: FieldDescriptor): SchemaElement {
   const repetition_type = nullable ? "OPTIONAL" : "REQUIRED";
   switch (dtype) {
     case "bool":
@@ -130,6 +130,16 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, time
       };
     case "date32":
       return { name, type: "INT32", converted_type: "DATE", repetition_type };
+    case "decimal128":
+      return {
+        name,
+        type: "FIXED_LEN_BYTE_ARRAY",
+        type_length: DECIMAL_BYTES,
+        logical_type: { type: "DECIMAL", precision: precision ?? 38, scale: scale ?? 0 },
+        precision,
+        scale,
+        repetition_type,
+      };
     case "uint64":
       return { name, type: "INT64", converted_type: "UINT_64", repetition_type };
     case "int8":
@@ -183,14 +193,56 @@ function schemaElements(name: string, field: FieldDescriptor): readonly SchemaEl
       ...schemaElements("value", mapValue),
     ];
   }
-  return [scalarSchemaElement(name, field.dtype, field.nullable, field.timezone)];
+  return [scalarSchemaElement(name, field)];
+}
+
+const DECIMAL_BYTES = 16;
+
+const holdsDecimal = (f: FieldDescriptor | undefined): boolean =>
+  f !== undefined && (f.dtype === "decimal128" || [f.item, f.mapKey, f.mapValue, ...(f.structFields ?? [])].some(holdsDecimal));
+
+/** `value`, a cell of `field`, with every decimal text in it as the bytes Parquet stores: the unscaled integer,
+ * two's complement, high byte first. */
+function decimalsToBytes(value: unknown, field: FieldDescriptor | undefined): unknown {
+  if (value === null || value === undefined || !field || !holdsDecimal(field)) return value;
+  if (field.dtype === "list") return (value as unknown[]).map((v) => decimalsToBytes(v, field.item));
+  if (field.dtype === "map") {
+    return (value as unknown[][]).map(([k, v]) => [decimalsToBytes(k, field.mapKey), decimalsToBytes(v, field.mapValue)]);
+  }
+  if (field.structFields) {
+    const cell = value as Record<string, unknown>;
+    return Object.fromEntries(field.structFields.map((f) => [f.name, decimalsToBytes(cell[f.name], f)]));
+  }
+  const bytes = new Uint8Array(DECIMAL_BYTES);
+  let unscaled = BigInt((value as string).replace(".", "")); // the text always has all of its scale's digits
+  for (let i = DECIMAL_BYTES - 1; i >= 0; i--, unscaled >>= 8n) bytes[i] = Number(BigInt.asUintN(8, unscaled));
+  return bytes;
+}
+
+/**
+ * Make the DECIMAL columns of a written, unfinished file correct for every reader. hyparquet-writer takes only a
+ * `number` for a column with the legacy DECIMAL annotation, so the values are written without it, and it is added here
+ * for readers that know no other. The minimum and maximum are removed: they were found by comparing the bytes as
+ * unsigned, which puts negative values last, and a reader would skip row groups that hold matching rows.
+ */
+function finishDecimals(writer: ParquetWriter): void {
+  const leaves = writer.schema.filter((e) => e.type !== undefined); // in the order of a row group's columns
+  leaves.forEach((element, k) => {
+    if (element.logical_type?.type !== "DECIMAL") return;
+    element.converted_type = "DECIMAL";
+    for (const { columns } of writer.row_groups) {
+      const statistics = columns[k]?.meta_data?.statistics;
+      delete statistics?.min_value;
+      delete statistics?.max_value;
+    }
+  });
 }
 
 function planField(field: FieldDescriptor, series: Series): FieldPlan {
   const dtype: DType = field.dtype;
   const nullable = field.nullable;
   const name = field.name;
-  const values = series.toArray();
+  const values = holdsDecimal(field) ? series.toArray().map((v) => decimalsToBytes(v, field)) : series.toArray();
 
   switch (dtype) {
     case "bool":
@@ -217,7 +269,8 @@ function planField(field: FieldDescriptor, series: Series): FieldPlan {
     case "timestamp_us":
     case "timestamp_ns":
     case "date32":
-      return { column: { name, data: values }, override: scalarSchemaElement(name, dtype, nullable, field.timezone) };
+    case "decimal128":
+      return { column: { name, data: values }, override: scalarSchemaElement(name, field) };
     case "list":
     case "struct":
     case "map":
@@ -302,14 +355,17 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
     writeColumnData = columnData.map((c) => ({ name: c.name, data: c.data }));
   }
 
-  const buffer = parquetWriteBuffer({
-    columnData: writeColumnData,
-    schema,
+  const target = new ByteWriter();
+  const writer = new ParquetWriter({
+    writer: target,
+    schema: schema ?? schemaFromColumnData({ columnData }),
     codec: HYPARQUET_CODEC[codec],
     compressors,
-    rowGroupSize: options.rowGroupSize,
   });
-  return new Uint8Array(buffer);
+  writer.write({ columnData: writeColumnData, rowGroupSize: options.rowGroupSize });
+  finishDecimals(writer);
+  writer.finish();
+  return new Uint8Array(target.getBuffer());
 }
 
 /** Write a Frame to a local Parquet file. */

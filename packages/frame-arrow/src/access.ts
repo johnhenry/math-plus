@@ -15,9 +15,11 @@
  * since 1970-01-01 (`number`, negative before it). `Vector.get()` would return
  * that day as epoch milliseconds instead, so `dateDaysAt` reads the int32
  * buffer. The rule also holds for a date32 or timestamp inside a list or a
- * struct.
+ * struct. A decimal128 cell is its exact decimal text (see decimal.ts), where
+ * `Vector.get()` would return the four 32-bit words it is stored in.
  */
-import { DataType, Vector } from "apache-arrow";
+import { DataType, type Decimal, Vector } from "apache-arrow";
+import { DecimalValue, unscaledAt } from "./decimal.ts";
 import { type DType, isNestedType, isTimestampDType } from "./dtype.ts";
 
 const MS_PER_DAY = 86_400_000;
@@ -35,7 +37,8 @@ export function rawInt64At(vector: Vector, index: number): bigint | null {
   return rawValueAt(vector, index) as bigint | null;
 }
 
-/** The same direct buffer read for any fixed-width column (int32-backed date32, int64-backed timestamps). */
+/** The same direct buffer read for any fixed-width column (int32-backed date32, int64-backed timestamps, and a
+ * decimal128's unscaled integer). */
 function rawValueAt(vector: Vector, index: number): number | bigint | null {
   if (index < 0 || index >= vector.length) {
     throw new RangeError(`index ${index} out of bounds for vector of length ${vector.length}`);
@@ -44,6 +47,7 @@ function rawValueAt(vector: Vector, index: number): number | bigint | null {
   let acc = 0;
   for (const chunk of vector.data) {
     if (index < acc + chunk.length) {
+      if (DataType.isDecimal(vector.type)) return unscaledAt(chunk.values as Uint32Array, index - acc);
       const values = chunk.values as unknown as BigInt64Array | Int32Array;
       return values[index - acc] as number | bigint;
     }
@@ -78,19 +82,31 @@ export function dateDateAt(vector: Vector, index: number): Date | null {
 /** True for the types whose cells are read from the stored buffer, not Arrow's converting `get()`, at every nesting
  * level, and which vector-build.ts builds from their buffer, never with Arrow's converting builder. */
 export function isStoredType(type: DataType): boolean {
-  return DataType.isDate(type) || DataType.isTimestamp(type);
+  return DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isDecimal(type);
+}
+
+function decimalAt(vector: Vector, index: number): DecimalValue | null {
+  const unscaled = rawValueAt(vector, index) as bigint | null;
+  return unscaled === null ? null : new DecimalValue(unscaled, (vector.type as Decimal).scale);
+}
+
+/** Cell of a column whose type satisfies {@link isStoredType}. */
+function storedValueAt(vector: Vector, index: number): unknown {
+  return DataType.isDecimal(vector.type) ? (decimalAt(vector, index)?.toString() ?? null) : rawValueAt(vector, index);
 }
 
 /**
  * A cell as expression evaluation sees it: `Vector.get()` (so timestamps are epoch milliseconds, see eval-expr.ts),
- * except that date32 is its stored day count, the same number `toRows()` and `Series.toArray()` return.
+ * except that date32 is its stored day count, the same number `toRows()` and `Series.toArray()` return, and decimal128
+ * a {@link DecimalValue}, which compares by value.
  */
 export function exprValueAt(vector: Vector, index: number): unknown {
+  if (DataType.isDecimal(vector.type)) return decimalAt(vector, index);
   return DataType.isDate(vector.type) ? dateDaysAt(vector, index) : (vector.get(index) as unknown);
 }
 
 /** A cell as used for ordering: like {@link exprValueAt}, but a timestamp is its exact
- * bigint, because distinct values can round to the same epoch-millisecond float. */
+ * bigint, because distinct values can round to the same epoch-millisecond float, and a decimal128 its unscaled integer. */
 export function keyValueAt(vector: Vector, index: number): unknown {
   return isStoredType(vector.type) ? rawValueAt(vector, index) : (vector.get(index) as unknown);
 }
@@ -98,7 +114,7 @@ export function keyValueAt(vector: Vector, index: number): unknown {
 /** Plain-JS value of the item or field value at `index`: the stored value of a date or timestamp, a plain array or
  * object for a list or struct inside a list or struct. */
 function innerValueAt(vector: Vector, index: number): unknown {
-  if (isStoredType(vector.type)) return rawValueAt(vector, index);
+  if (isStoredType(vector.type)) return storedValueAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
   return isNestedType(vector.type) ? nestedCellAt(vector, index, raw) : raw;
@@ -137,7 +153,7 @@ function nestedCellAt(vector: Vector, index: number, raw: unknown): unknown {
  * flattened to plain arrays/objects/pairs (never Arrow's Vector/StructRow proxies). */
 export function cellAt(vector: Vector, index: number, dtype: DType): unknown {
   if (isTimestampDType(dtype)) return timestampExactAt(vector, index);
-  if (dtype === "date32") return dateDaysAt(vector, index);
+  if (dtype === "date32" || dtype === "decimal128") return storedValueAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
   if (dtype === "list" || dtype === "struct" || dtype === "map") {

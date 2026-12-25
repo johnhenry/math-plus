@@ -71,7 +71,7 @@ function mapDType(dtype: DType, columnName: string): TensorDType {
     default:
       throw new Error(
         `toTensor(): column "${columnName}" has dtype "${dtype}", which Tensor cannot represent ` +
-          `(utf8/dictionary/timestamp/date32/list/struct have no Tensor equivalent)`,
+          `(utf8/dictionary/timestamp/date32/decimal128/list/struct/map have no Tensor equivalent)`,
       );
   }
 }

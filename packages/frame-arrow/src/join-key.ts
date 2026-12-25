@@ -7,6 +7,7 @@
  * key under the rules the join compares keys with (numbers by value, timestamps by instant).
  */
 import { DataType, type Field } from "apache-arrow";
+import { type DecimalValue, fitsPrecision, toDecimal } from "./decimal.ts";
 import { describeField, type DType, dtypeLabel, type FieldDescriptor, isNestedType, isNumericDType, mapEntryFields } from "./dtype.ts";
 import { bigintSafeReplacer } from "./safe-json.ts";
 
@@ -16,6 +17,7 @@ const NANOS_PER_UNIT: Partial<Record<DType, bigint>> = { timestamp_ms: 1_000_000
  * Text that is the same for two keys exactly when they are equal: numbers by exact value whatever their type (int64 `1n`
  * is float64 `1.0`, but no key is rounded), two timestamps by instant, lists, structs and maps by their contents (maps by
  * their pairs in stored order).
+ * A decimal equals an integer or another decimal of the same value, and a float whose shortest text is that value.
  * `other` is the type of the column that the key is compared with.
  */
 export function keyText(value: unknown, type: DataType, other: DataType = type): string {
@@ -37,6 +39,10 @@ export function keyText(value: unknown, type: DataType, other: DataType = type):
     const others = DataType.isMap(other) ? mapEntryFields(other) : own;
     const pairs = (value as [unknown, unknown][]).map((pair) => pair.map((v, k) => keyText(v, (own[k] as Field).type, (others[k] as Field).type)));
     return `<${pairs.map(([k, v]) => `${k}=>${v}`).join(",")}>`;
+  }
+  if (DataType.isDecimal(type) || (DataType.isDecimal(other) && typeof value === "number")) {
+    const decimal = toDecimal(value);
+    if (decimal) return `n:${decimal.canonical()}`;
   }
   let v = value;
   if (DataType.isTimestamp(type)) {
@@ -70,6 +76,22 @@ const INTEGER_RANGE: Partial<Record<DType, [bigint, bigint]>> = {
 };
 const isString = (d: DType): boolean => d === "utf8" || d === "dictionary";
 
+/** A decimal as a cell of a decimal or numeric type, or undefined when that cannot hold it exactly. */
+function decimalAs(decimal: DecimalValue, { dtype, precision = 0, scale = 0 }: FieldDescriptor): unknown {
+  if (dtype === "decimal128") {
+    const unscaled = decimal.unscaledAt(scale);
+    return unscaled !== undefined && fitsPrecision(unscaled, precision) ? decimal.toString() : undefined;
+  }
+  const range = INTEGER_RANGE[dtype];
+  if (range) {
+    const whole = decimal.unscaledAt(0);
+    if (whole === undefined || whole < range[0] || whole > range[1]) return undefined;
+    return dtype === "int64" || dtype === "uint64" ? whole : Number(whole);
+  }
+  const n = dtype === "float32" ? Math.fround(Number(decimal.toString())) : Number(decimal.toString());
+  return toDecimal(n)?.canonical() === decimal.canonical() ? n : undefined;
+}
+
 /** `value` as a cell of type `to`, or undefined when `to` cannot hold it exactly. */
 function convertExact(value: unknown, fromField: FieldDescriptor, toField: FieldDescriptor): unknown {
   if (value === null || value === undefined) return null;
@@ -92,7 +114,13 @@ function convertExact(value: unknown, fromField: FieldDescriptor, toField: Field
     const pairs = (value as unknown[][]).map((pair) => pair.map((v, k) => convertExact(v, a[k] as FieldDescriptor, b[k] as FieldDescriptor)));
     return pairs.some((pair) => pair.includes(undefined)) ? undefined : pairs;
   }
-  if (from === to || (isString(from) && isString(to))) return value;
+  if ((from === to && from !== "decimal128") || (isString(from) && isString(to))) return value;
+
+  if (from === "decimal128" || to === "decimal128") {
+    if (![from, to].every((d) => d === "decimal128" || isNumericDType(d))) return undefined;
+    const decimal = toDecimal(value);
+    return decimal && decimalAs(decimal, toField);
+  }
 
   const fromNanos = NANOS_PER_UNIT[from];
   const toNanos = NANOS_PER_UNIT[to];

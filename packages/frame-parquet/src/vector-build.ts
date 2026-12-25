@@ -21,7 +21,7 @@ import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
 const needsOwnBuild = (type: DataType): boolean =>
-  DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isList(type) || DataType.isStruct(type) || DataType.isMap(type);
+  DataType.isDate(type) || DataType.isDecimal(type) || DataType.isTimestamp(type) || DataType.isList(type) || DataType.isStruct(type) || DataType.isMap(type);
 
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
   if (DataType.isTimestamp(type)) {
@@ -30,6 +30,16 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   if (DataType.isDate(type)) {
     const data = Int32Array.from(values as readonly (number | null | undefined)[], (v) => v ?? 0);
     return new Vector([makeData({ type, length: values.length, ...validity(values), data } as never)]);
+  }
+  if (DataType.isDecimal(type)) {
+    // unscaled integers (see read.ts), as Arrow stores them: 128 bits, low word first
+    const data = new BigUint64Array(values.length * 2);
+    values.forEach((v, i) => {
+      const unscaled = (v ?? 0n) as bigint;
+      data[2 * i] = BigInt.asUintN(64, unscaled);
+      data[2 * i + 1] = BigInt.asUintN(64, unscaled >> 64n);
+    });
+    return new Vector([makeData({ type, length: values.length, ...validity(values), data: new Uint32Array(data.buffer) } as never)]);
   }
   if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
   if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
