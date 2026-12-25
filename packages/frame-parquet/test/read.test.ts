@@ -13,7 +13,9 @@ import { readFileSync } from "node:fs";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { readParquet } from "../src/index.ts";
+import { type AsyncBuffer } from "hyparquet";
+import { parquetWriteBuffer } from "hyparquet-writer";
+import { lazyParquetFrame, readParquet, readParquetFile } from "../src/index.ts";
 import { FIXTURES_DIR } from "./helpers.ts";
 
 interface BasicExpected {
@@ -171,4 +173,15 @@ test("readParquet: struct<a: float64, b: utf8> column maps to frame-arrow's stru
   // Sanity: the fixture actually exercises both null shapes.
   assert.ok(expected.point.some((v) => v === null), "fixture must include a null struct");
   assert.ok(expected.point.some((v) => v !== null && (v.a === null || v.b === null)), "fixture must include a null field inside a non-null struct");
+});
+
+test("a file with two columns of one name is refused, unless `columns` leaves them out (issue #230)", async () => {
+  const bytes = new Uint8Array(parquetWriteBuffer({ columnData: ["a", "a", "b"].map((name, i) => ({ name, data: [i], type: "INT32" as const })) }));
+  const file: AsyncBuffer = { byteLength: bytes.length, slice: async (start, end) => bytes.slice(start, end).buffer };
+  const error = /more than one column called "a"/;
+  await assert.rejects(readParquetFile(file), error);
+  await assert.rejects(readParquetFile(file, { columns: ["b", "a"] }), error);
+  await assert.rejects(readParquetFile(file, { columns: ["b"], filter: { a: { $eq: 0 } } }), error);
+  await assert.rejects(lazyParquetFrame(file), error);
+  assert.deepEqual((await readParquetFile(file, { columns: ["b", "b"] })).toArrow().toArray().map((row) => row?.toJSON()), [{ b: 2 }]);
 });

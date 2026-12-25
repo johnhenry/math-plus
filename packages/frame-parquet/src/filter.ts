@@ -22,6 +22,13 @@ export function withoutNullMatches(filter: ParquetQueryFilter): ParquetQueryFilt
   );
 }
 
+/** The columns and struct fields that `filter` names, each as its parts: "s.a" is ["s", "a"]. */
+export function pathsOf(filter: ParquetQueryFilter): string[][] {
+  return Object.entries(filter).flatMap(([key, value]) =>
+    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(pathsOf) : [key.split(".")],
+  );
+}
+
 const and = (filters: ParquetQueryFilter[]): ParquetQueryFilter => (filters.length === 1 ? (filters[0] as ParquetQueryFilter) : { $and: filters });
 
 /** The filters that together say that `condition` holds for the column or field `path`. */

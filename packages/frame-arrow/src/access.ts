@@ -20,6 +20,7 @@
  */
 import { DataType, type Decimal, Vector } from "apache-arrow";
 import { DecimalValue, unscaledAt } from "./decimal.ts";
+import { setKey } from "./keys.ts";
 import { type DType, isNestedType, isTimestampDType } from "./dtype.ts";
 
 const MS_PER_DAY = 86_400_000;
@@ -141,10 +142,12 @@ function nestedCellAt(vector: Vector, index: number, raw: unknown): unknown {
       ? Array.from({ length: items.length }, (_, i) => innerValueAt(items, i))
       : (items.toJSON() as unknown);
   }
-  const out = (raw as { toJSON(): Record<string, unknown> }).toJSON();
-  for (let k = 0; k < children.length; k++) {
-    const { name, type } = children[k];
-    if (isStoredType(type) || isNestedType(type)) out[name] = innerValueAt(vector.getChildAt(k) as Vector, index);
+  const out: Record<string, unknown> = {}; // Arrow's own toJSON() loses a field called __proto__
+  let k = 0;
+  for (const [name, value] of raw as Iterable<[string, unknown]>) {
+    const { type } = children[k];
+    setKey(out, name, isStoredType(type) || isNestedType(type) ? innerValueAt(vector.getChildAt(k) as Vector, index) : value);
+    k++;
   }
   return out;
 }

@@ -54,7 +54,7 @@
  * filter+projection+conversion in one straightforward, correct pass rather
  * than reimplementing hyparquet's own row assembly for the onChunk path.
  */
-import { DataType, type Field, makeData, Null, Table, Vector } from "apache-arrow";
+import { DataType, type Field, type Vector } from "apache-arrow";
 import {
   asyncBufferFromFile,
   type AsyncBuffer,
@@ -69,9 +69,10 @@ import {
 import { withoutCutText } from "./cut-text.ts";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { withoutNullMatches } from "./filter.ts";
+import { filterWithNames, standInFor, withNames } from "./proto-name.ts";
+import { pathsOf, withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
-import { buildVector } from "./vector-build.ts";
+import { buildVector, tableOf } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
 const utf8Decoder = new TextDecoder();
@@ -99,19 +100,33 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   return { ...metadata, schema, row_groups: withoutCutText(metadata) };
 }
 
-/** The top-level columns a hyparquet filter reads. */
-function filterColumns(filter: ParquetQueryFilter): string[] {
+/** The columns a hyparquet filter reads, as paths: `["a"]`, or `["s", "x"]` for a struct field. */
+function filterPaths(filter: ParquetQueryFilter): string[][] {
   return Object.entries(filter).flatMap(([key, value]) =>
-    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(filterColumns) : [key.split(".")[0] as string],
+    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(filterPaths) : [key.split(".")],
   );
+}
+
+/** Whether a filter on `path` would compare a decimal, which hyparquet reads as a rounded `number`. */
+function comparesDecimal(tree: SchemaTree, path: readonly string[]): boolean {
+  let node = tree;
+  for (const name of path) {
+    const child = node.children.find((c) => c.element.name === name);
+    if (!child) break;
+    node = child;
+  }
+  const holdsDecimal = (n: SchemaTree): boolean => isDecimal(n.element) || n.children.some(holdsDecimal);
+  return node !== tree && holdsDecimal(node);
 }
 
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
 
+const holdsProto = (type: DataType): boolean => (type.children ?? []).some((f: Field) => f.name === "__proto__" || holdsProto(f.type));
+
 /** `value`, a cell of type `type` as hyparquet assembled it from {@link withoutAnnotations}'s schema, with every map in
- * it as `[key, value]` pairs and every decimal as its unscaled integer. */
-function fromStored(value: unknown, type: DataType): unknown {
-  if (value === null || value === undefined || !holdsAnnotated(type)) return value;
+ * it as `[key, value]` pairs, every decimal as its unscaled integer and every field under its own name. */
+function fromStored(value: unknown, type: DataType, nameOf: (name: string) => string): unknown {
+  if (value === null || value === undefined || !(holdsAnnotated(type) || holdsProto(type))) return value;
   if (DataType.isDecimal(type)) {
     const unscaled =
       value instanceof Uint8Array
@@ -123,16 +138,16 @@ function fromStored(value: unknown, type: DataType): unknown {
     }
     return unscaled;
   }
-  if (DataType.isList(type)) return (value as unknown[]).map((v) => fromStored(v, (type.children[0] as Field).type));
+  if (DataType.isList(type)) return (value as unknown[]).map((v) => fromStored(v, (type.children[0] as Field).type, nameOf));
   if (DataType.isStruct(type)) {
     const cell = value as Record<string, unknown>;
-    return Object.fromEntries((type.children as Field[]).map((f) => [f.name, fromStored(cell[f.name], f.type)]));
+    return Object.fromEntries((type.children as Field[]).map((f) => [f.name, fromStored(cell[nameOf(f.name)], f.type, nameOf)]));
   }
   const [keyField, valueField] = ((type.children[0] as Field).type as DataType).children as [Field, Field];
   const [entries] = Object.values(value as Record<string, Record<string, unknown>[]>); // the only child of the MAP group
   return (entries ?? []).map((entry) => {
     const [key, item] = Object.values(entry);
-    return [fromStored(key, keyField.type), fromStored(item, valueField.type)];
+    return [fromStored(key, keyField.type, nameOf), fromStored(item, valueField.type, nameOf)];
   });
 }
 
@@ -195,52 +210,60 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     }
     wantedNames = [...options.columns];
   }
+  const filtered = options.filter ? pathsOf(options.filter) : [];
+  const unknown = filtered.find(([name]) => !allNames.includes(name as string));
+  if (unknown) {
+    throw new Error(`readParquet: \`filter\`: no such column "${unknown[0]}" (available: ${allNames.join(", ")})`);
+  }
+  const twice = options.filter && allNames.find((name, i) => allNames.indexOf(name) !== i);
+  if (twice !== undefined) {
+    throw new Error(`readParquet: \`filter\` cannot be used on a file with more than one column called "${twice}"`);
+  }
   // Only the actually-requested columns are dtype-mapped (and can throw
   // UnsupportedParquetTypeError) — a column that's pruned away by `columns`
   // is never even inspected, same pruning philosophy as frame-arrow itself.
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
   const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
-  const refused = options.filter && filterColumns(options.filter).find((name) => annotated.has(name));
-  if (refused !== undefined) {
-    throw new Error(`readParquet: \`filter\` cannot be used on column "${refused}", which holds a map or a decimal; read it and filter the rows instead`);
+  const paths = options.filter ? filterPaths(options.filter) : [];
+  const refused = paths.find(([name]) => annotated.has(name as string));
+  if (refused) {
+    throw new Error(`readParquet: \`filter\` cannot be used on column "${refused[0]}", which holds a map or a decimal; read it and filter the rows instead`);
+  }
+  const rounded = paths.find((path) => comparesDecimal(tree, path));
+  if (rounded) {
+    throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
   }
 
+  const nameOf = standInFor([...metadata.schema.map((e) => e.name), ...filtered.flat()]);
   const rows = (await parquetReadObjects({
     file,
-    metadata: withoutAnnotations(metadata, tree, annotated),
+    metadata: withNames(withoutAnnotations(metadata, tree, annotated), nameOf),
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
-    columns: options.columns ? [...options.columns] : undefined,
-    filter: options.filter && withoutNullMatches(options.filter),
+    columns: options.columns?.map(nameOf),
+    filter: options.filter && filterWithNames(withoutNullMatches(options.filter), nameOf),
   })) as Record<string, unknown>[];
 
-  const vectors: Record<string, ReturnType<typeof buildVector>> = {};
+  const vectors = new Map<string, Vector>();
   for (const col of columnSchemas) {
     const type = arrowTypeFor(col);
     const n = rows.length;
     const values: unknown[] = new Array(n);
     try {
       for (let i = 0; i < n; i++) {
-        const v = rows[i]?.[col.name];
+        const v = rows[i]?.[nameOf(col.name)];
         // Normalize hyparquet's undefined-for-null quirk (upstream #168, seen on
         // optional nested fields; guarded here unconditionally, cheaply, for any
         // column) before it ever reaches Arrow vector construction.
-        values[i] = v === undefined ? null : fromStored(v, type);
+        values[i] = v === undefined ? null : fromStored(v, type, nameOf);
       }
     } catch (e) {
       throw new RangeError(`readParquet: column "${col.name}": ${(e as Error).message}`, { cause: e });
     }
-    vectors[col.name] = buildVector(values, type);
+    vectors.set(col.name, buildVector(values, type));
   }
-  if (columnSchemas.length === 0) return Frame.fromArrow(rowsOnly(options.filter ? rows.length : Number(metadata.num_rows)));
-  return Frame.fromArrow(new Table(vectors));
-}
-
-/** A table without columns that still has `numRows` rows (`new Table({})` has none): a constant or a count that a lazy
- * frame adds needs to know how many. */
-function rowsOnly(numRows: number): Table {
-  return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
+  return Frame.fromArrow(tableOf(vectors, columnSchemas.length > 0 || options.filter ? rows.length : Number(metadata.num_rows)));
 }
 
 /** Read a local Parquet file into a Frame, with genuine columns/filter pushdown. */

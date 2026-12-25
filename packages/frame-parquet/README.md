@@ -62,6 +62,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   file containing an INT96 column throws immediately even if you never
   select it. The eager `readParquet` path can select *around* an unsupported
   column.
+- **Two columns with one name:** a file that has them throws, unless `columns`
+  leaves that name out. Such a file cannot be read with a `filter`.
 - **No file-level skipping:** neither scan does Hive-partition or
   whole-file pruning; every matched file is read on collect.
 - **Sync accessors on a lazy frame throw** — use `collectAsync()`.
@@ -89,10 +91,14 @@ of entry points by design (deviation from issue #20's sketch, documented).
   is read throws.
 - **DECIMAL columns read as exact decimal text** (`decimal128`, up to 38
   digits), and are written as DECIMAL in 16 bytes. A `filter` on a DECIMAL
-  column that is read throws; read it and use the Frame's own `filter`, which
-  compares exactly. Files written here carry no minimum and maximum for such
+  column throws, also when `columns` leaves it out; read it and use the Frame's
+  own `filter`, which compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
+- **Files with different columns or types:** `scanParquet` and
+  `scanParquetLazy` throw when the files do not have the same columns with the
+  same types, also when nothing uses the columns that differ. The error names
+  the files and the `columns` to pass: the ones that all the files share.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.

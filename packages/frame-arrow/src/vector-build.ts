@@ -16,13 +16,15 @@
  * date32 and uint64 are also built from their buffers: Arrow's date builder
  * takes milliseconds or a `Date`, not the day count this package uses, and its
  * 64-bit builder silently wraps a value that does not fit. Both throw here
- * instead when a value is out of range. A list or struct that holds a date32,
- * a timestamp or another list or struct is assembled from children built the
- * same way, and so is every map.
+ * instead when a value is out of range. A list that holds a date32, a timestamp
+ * or a list or struct is assembled from children built the same way, and so is
+ * every map and struct: Arrow's struct builder reads a field such as
+ * "constructor" from the prototype of a cell, and a missing number as 0.
  */
-import { DataType, type Field, makeData, Null, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
+import { DataType, Field, makeData, Null, RecordBatch, Schema, Struct, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 import { columnToArray, isStoredType } from "./access.ts";
 import { writeDecimal } from "./decimal.ts";
+import { fieldOf } from "./keys.ts";
 import { describeField, isNestedType, mapEntryFields } from "./dtype.ts";
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
@@ -45,7 +47,7 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
     return buildFixedWidth(values, type, new BigUint64Array(values.length), toUint64);
   }
   if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
-  if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
+  if (DataType.isStruct(type)) return buildStructVector(values, type);
   if (DataType.isMap(type)) return buildMapVector(values, type);
   // Explicit type always passed — never inference. Safe for utf8 (stays Utf8,
   // not silently dictionary-encoded), int64 (plain Int64 builder handles
@@ -143,7 +145,7 @@ function buildStructVector(values: readonly unknown[], type: DataType): Vector {
   const children = (type.children as Field[]).map(
     (f) =>
       buildChild(
-        values.map((v) => (v as Record<string, unknown> | null | undefined)?.[f.name] ?? null),
+        values.map((v) => fieldOf(v, f.name)),
         f.type,
       ),
   );
@@ -177,20 +179,25 @@ function buildMapVector(values: readonly unknown[], type: DataType): Vector {
  * `buildVector`, which is why a column must be dtype-supported to survive this path —
  * exactly why pruning it away earlier (never routing it through gatherRows) matters. */
 export function gatherRows(table: Table, indices: readonly number[]): Table {
-  const cols: Record<string, Vector> = {};
+  const cols = new Map<string, Vector>();
   for (const field of table.schema.fields as Field[]) {
     const vector = table.getChild(field.name) as Vector;
     const desc = describeField(field);
     const values = columnToArray(vector, desc.dtype);
     const gathered = indices.map((i) => values[i]);
-    cols[field.name] = buildVector(gathered, field.type);
+    cols.set(field.name, buildVector(gathered, field.type));
   }
   return tableOf(cols, indices.length);
 }
 
-/** A table of `cols`, which all have `numRows` rows. `new Table({})` has none, but a frame whose own columns are all
- * unused still has its rows: a constant or a count needs to know how many (issue #215). */
-export function tableOf(cols: Record<string, Vector>, numRows: number): Table {
-  if (Object.keys(cols).length > 0) return new Table(cols);
-  return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
+/** A table of `cols`, which all have `numRows` rows, in the order of the map. `new Table({ name: vector })` would lose a
+ * column called `__proto__` and put names such as "1" first (issue #240). */
+export function tableOf(cols: ReadonlyMap<string, Vector>, numRows: number): Table {
+  // `new Table({})` has no rows, but a frame whose own columns are all unused still has its rows: a constant or a count
+  // needs to know how many (issue #215).
+  if (cols.size === 0) return new Table({ rows: new Vector([makeData({ type: new Null(), length: numRows })]) }).select([]);
+  const schema = new Schema([...cols].map(([name, vector]) => new Field(name, vector.type, vector.nullable)));
+  if (numRows > 0) return new Table(schema, Object.fromEntries([...cols.values()].map((vector, i) => [`column ${i}`, vector])) as never);
+  const children = [...cols.values()].map((vector) => vector.data[0]);
+  return new Table(schema, [new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: 0, nullCount: 0, children } as never) as never)]);
 }

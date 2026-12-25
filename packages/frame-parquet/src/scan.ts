@@ -71,11 +71,48 @@ export async function globSortedParquetPaths(pattern: string): Promise<string[]>
   return paths;
 }
 
+/** The frames of the files in `paths` in one, or an error in terms of the files: whoever scans has no frames to convert. */
+export function concatFiles(step: string, paths: readonly string[], frames: readonly Frame[]): Frame {
+  if (frames.length === 1) return frames[0] as Frame;
+  const all = Frame.concat(frames);
+  try {
+    void all.schema; // checks the names and the types, and reads nothing
+    return all;
+  } catch (cause) {
+    const [first, ...rest] = frames as [Frame, ...Frame[]];
+    const alike = (name: string, other: Frame): boolean => {
+      try {
+        return Frame.concat([first.select(name), other.select(name)]).schema.length === 1;
+      } catch {
+        return false;
+      }
+    };
+    const shared = first.columns.filter((name) => rest.every((other) => other.columns.includes(name) && alike(name, other)));
+    const k = rest.findIndex((other) => other.columns.length !== first.columns.length || first.columns.some((name) => !other.columns.includes(name) || !alike(name, other)));
+    if (k < 0) throw cause;
+    const [other, a, b] = [rest[k] as Frame, paths[0], paths[k + 1]];
+    const type = (frame: Frame, name: string) => frame.schema.find((f) => f.name === name)!;
+    const differences = [...new Set([...first.columns, ...other.columns])].flatMap((name) => {
+      if (!other.columns.includes(name)) return [`"${name}" is only in ${a}`];
+      if (!first.columns.includes(name)) return [`"${name}" is only in ${b}`];
+      if (alike(name, other)) return [];
+      const [x, y] = [type(first, name), type(other, name)];
+      return [x.dtype === y.dtype ? `"${name}" is ${x.arrowType} in ${a} and ${y.arrowType} in ${b}` : `"${name}" is ${x.dtype} in ${a} and ${y.dtype} in ${b}`];
+    });
+    throw new TypeError(
+      `${step}: the files do not have the same columns with the same types: ${differences.join("; ")}. ` +
+        (shared.length > 0 ? `Pass columns: ${JSON.stringify(shared)} to read the columns that all the files share. For the others, read` : "No column is the same in all the files. Read") +
+        " each file with readParquet() and give the frames the same columns before Frame.concat().",
+      { cause },
+    );
+  }
+}
+
 export async function scanParquet(pattern: string, options: ScanParquetOptions = {}): Promise<Frame> {
   const paths = await globSortedParquetPaths(pattern);
   if (paths.length === 0) {
     throw new Error(`scanParquet: no files matched pattern "${pattern}"`);
   }
   const frames = await Promise.all(paths.map((p) => readParquet(p, options)));
-  return frames.length > 1 ? Frame.concat(frames) : (frames[0] as Frame);
+  return concatFiles("scanParquet", paths, frames);
 }

@@ -6,7 +6,8 @@
 import { type Field, Schema, Table, tableFromIPC, tableToIPC, type Vector } from "apache-arrow";
 import { columnToArray } from "./access.ts";
 import { tableToCSV } from "./csv.ts";
-import { parseCsvToColumns } from "./csv-read.ts";
+import { setKey } from "./keys.ts";
+import { type FromCsvOptions, parseCsvToTable } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
@@ -20,7 +21,9 @@ import {
   type SortKey,
   type Wanted,
 } from "./plan.ts";
+import { checkedNames, refuseRepeatedNames } from "./plan-names.ts";
 import { Series } from "./series.ts";
+import { withNullability } from "./nullable.ts";
 import { frameToTensor } from "./tensor.ts";
 
 export type { FillNullValue, JoinOptions, JoinHow, SortKey, Wanted } from "./plan.ts";
@@ -51,6 +54,8 @@ export class Frame {
   }
 
   static fromArrow(table: Table): Frame {
+    const advice = "Rename one of them, or pick columns by position with the Arrow table's selectAt([...]), before making a Frame.";
+    refuseRepeatedNames("Frame.fromArrow", table.schema.names as string[], advice);
     return new Frame({ kind: "source", table }, table);
   }
 
@@ -65,9 +70,13 @@ export class Frame {
    * narrowest type every non-empty cell agrees on -- see csv-read.ts's own
    * doc comment for the exact rules). Ragged rows and unterminated quotes
    * throw rather than silently mishandling the input.
+   *
+   * A header row in which a name (or an empty cell) occurs twice throws. Pass
+   * `header` with names to use in place of that row. When the file has no
+   * header row, so that its first row is data, pass `hasHeader: false` too.
    */
-  static fromCSV(text: string): Frame {
-    return Frame.fromArrow(new Table(parseCsvToColumns(text)));
+  static fromCSV(text: string, options: FromCsvOptions = {}): Frame {
+    return Frame.fromArrow(parseCsvToTable(text, options));
   }
 
   /**
@@ -84,6 +93,7 @@ export class Frame {
    * `scanParquetLazy`) to build on, not typical application code.
    */
   static fromLazySource(schema: Schema, read: (wanted: Wanted) => Promise<Table>): Frame {
+    refuseRepeatedNames("Frame.fromLazySource", schema.names as string[], "Give every column its own name.");
     return Frame.internalFromPlan({ kind: "lazySource", schema, read });
   }
 
@@ -102,10 +112,12 @@ export class Frame {
   // ---- metadata: never collects (see plan.ts doc comment) ----
 
   get schema(): FieldDescriptor[] {
+    checkedNames(this.plan);
     return describeSchema(planArrowSchema(this.plan));
   }
 
   get columns(): string[] {
+    checkedNames(this.plan);
     return planColumnNames(this.plan);
   }
 
@@ -179,7 +191,7 @@ export class Frame {
    * is unchanged — `collect()` returns `this`).
    */
   collect(): Frame {
-    if (!this.cachedTable) this.cachedTable = collectPlan(this.plan);
+    if (!this.cachedTable) this.cachedTable = withNullability(collectPlan(this.plan), planArrowSchema(this.plan));
     return this;
   }
 
@@ -194,7 +206,7 @@ export class Frame {
    * `lengthAsync()`/etc. twins of each one.
    */
   async collectAsync(): Promise<Frame> {
-    if (!this.cachedTable) this.cachedTable = await collectPlanAsync(this.plan);
+    if (!this.cachedTable) this.cachedTable = withNullability(await collectPlanAsync(this.plan), planArrowSchema(this.plan));
     return this;
   }
 
@@ -223,7 +235,7 @@ export class Frame {
     const rows: Record<string, unknown>[] = new Array(table.numRows);
     for (let i = 0; i < table.numRows; i++) {
       const row: Record<string, unknown> = {};
-      for (const c of columns) row[c.name] = c.values[i];
+      for (const c of columns) setKey(row, c.name, c.values[i]);
       rows[i] = row;
     }
     return rows;
@@ -245,7 +257,7 @@ export class Frame {
     const table = this.materialize();
     const out: Record<string, number> = {};
     for (const name of table.schema.names as string[]) {
-      out[name] = (table.getChild(name) as Vector).nullCount;
+      setKey(out, name, (table.getChild(name) as Vector).nullCount);
     }
     return out;
   }
@@ -270,7 +282,7 @@ export class GroupBy {
 
   constructor(input: PlanNode, keys: readonly string[]) {
     this.input = input;
-    this.keys = keys;
+    this.keys = [...new Set(keys)];
   }
 
   aggregate(spec: Readonly<Record<string, Expr>>): Frame {

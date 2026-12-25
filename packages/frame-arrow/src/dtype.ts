@@ -184,6 +184,15 @@ function describe(field: Field, column: Field, depth: number): FieldDescriptor {
       if (isNestedType(mapKey.arrowType)) throw new UnsupportedTypeError(column.name, column.type);
       return { ...base, dtype: "map", mapKey, mapValue };
     }
+    const names = (type.children as Field[]).map((child) => child.name);
+    const twice = names.find((name, i) => names.indexOf(name) !== i);
+    if (twice !== undefined) {
+      // A cell is an object, which would keep only the last of them (issue #239).
+      throw new Error(
+        `column "${column.name}" has a struct with more than one field called "${twice}" (fields: ${names.join(", ")}). ` +
+          `Rename one of them in Arrow/pyarrow before loading the column into a Frame, or leave it out with drop() before filter, sortBy or join.`,
+      );
+    }
     const structFields = (type.children as Field[]).map((child) => describe(child, column, depth + 1));
     return { ...base, dtype: "struct", structFields };
   }

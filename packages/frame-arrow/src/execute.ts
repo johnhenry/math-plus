@@ -20,13 +20,15 @@
  * everything else (select/drop/rename/withColumns/filter/sortBy/limit/
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
-import { type DataType, type Field, Schema, Table, type Vector } from "apache-arrow";
+import { type DataType, type Field, Schema, type Table, type Vector } from "apache-arrow";
 import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
 import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
+import { concatSchema } from "./concat-schema.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
+import { checkedNames, renamed } from "./plan-names.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
 import { buildVector, gatherRows, tableOf } from "./vector-build.ts";
 
@@ -132,8 +134,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
     case "select": {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
-      const outNames = wanted === "all" ? node.columns : node.columns.filter((c) => wanted.has(c));
-      return input.select(outNames as string[]);
+      return input.select([...new Set(node.columns)].filter((c) => wanted === "all" || wanted.has(c)));
     }
 
     case "drop": {
@@ -147,10 +148,10 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
     case "rename": {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const name of input.schema.names as string[]) {
-        const outName = node.mapping[name] ?? name;
-        cols[outName] = input.getChild(name) as Vector;
+        const outName = renamed(node.mapping, name);
+        cols.set(outName, input.getChild(name) as Vector);
       }
       return tableOf(cols, input.numRows);
     }
@@ -159,21 +160,21 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
       const outputNames = wanted === "all" ? planColumnNames(node) : [...wanted];
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const name of outputNames) {
         const expr = node.exprs.get(name);
         if (expr instanceof ColumnExpr) {
           // A plain copy: evaluating it would turn a timestamp into epoch-ms numbers.
           fieldFor(input.schema, expr.name); // throws for an unknown column
-          cols[name] = input.getChild(expr.name) as Vector;
+          cols.set(name, input.getChild(expr.name) as Vector);
         } else if (expr) {
           const values = evalRowwise(expr, input);
           const type = inferExprType(expr, input.schema);
-          cols[name] = buildVector(values, type);
+          cols.set(name, buildVector(values, type));
         } else {
           const v = input.getChild(name);
           if (!v) throw new Error(`withColumns: no such passthrough column "${name}"`);
-          cols[name] = v;
+          cols.set(name, v);
         }
       }
       return tableOf(cols, input.numRows);
@@ -251,18 +252,18 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
       const isMap = isFillMap(node.value);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       for (const field of input.schema.fields as Field[]) {
         const name = field.name;
         const vector = input.getChild(name) as Vector;
-        const fillValue = isMap ? (node.value as Record<string, unknown>)[name] : node.value;
+        const fillValue = !isMap ? node.value : Object.hasOwn(node.value as object, name) ? (node.value as Record<string, unknown>)[name] : undefined;
         if (fillValue === undefined) {
-          cols[name] = vector;
+          cols.set(name, vector);
           continue;
         }
         const desc = describeField(field);
         const values = columnToArray(vector, desc.dtype).map((v) => (v === null ? fillValue : v));
-        cols[name] = buildVector(values, field.type);
+        cols.set(name, buildVector(values, field.type));
       }
       return tableOf(cols, input.numRows);
     }
@@ -303,29 +304,19 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         aggValueArrays.set(name, aggregateInput(expr, input));
       }
 
-      const aggCols: Record<string, unknown[]> = {};
-      for (const name of wantedAggNames) aggCols[name] = [];
-
-      for (const idxs of groups.values()) {
-        for (const name of wantedAggNames) {
-          const expr = node.aggs.get(name) as AggExpr;
-          const values = aggValueArrays.get(name) ?? null;
-          (aggCols[name] as unknown[]).push(reduceGroup(expr.op, values, idxs));
-        }
-      }
-
-      const vectors: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
       const firstRows = [...groups.values()].map((rows) => rows[0] as number);
       node.keys.forEach((k, ki) => {
         const { type, values } = keyColumns[ki] as (typeof keyColumns)[number];
-        vectors[k] = buildVector(firstRows.map((i) => values[i]), type);
+        cols.set(k, buildVector(firstRows.map((i) => values[i]), type));
       });
       for (const name of wantedAggNames) {
         const expr = node.aggs.get(name) as AggExpr;
-        const type = inferExprType(expr, input.schema);
-        vectors[name] = buildVector(aggCols[name] as unknown[], type);
+        const values = aggValueArrays.get(name) ?? null;
+        const reduced = [...groups.values()].map((rows) => reduceGroup(expr.op, values, rows));
+        cols.set(name, buildVector(reduced, inferExprType(expr, input.schema)));
       }
-      return new Table(vectors);
+      return tableOf(cols, groups.size);
     }
 
     case "join": {
@@ -409,7 +400,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
       const rowCount = leftIdx.length;
       const leftNames = new Set(leftTable.schema.names as string[]);
-      const cols: Record<string, Vector> = {};
+      const cols = new Map<string, Vector>();
 
       for (const field of leftTable.schema.fields as Field[]) {
         const desc = describeField(field);
@@ -435,7 +426,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
             gathered[r] = null;
           }
         }
-        cols[field.name] = buildVector(gathered, field.type);
+        cols.set(field.name, buildVector(gathered, field.type));
       }
 
       for (const field of rightTable.schema.fields as Field[]) {
@@ -447,15 +438,17 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
           const rj = rightIdx[r];
           gathered[r] = rj === null || rj === undefined ? null : values[rj];
         }
-        cols[outName] = buildVector(gathered, field.type);
+        cols.set(outName, buildVector(gathered, field.type));
       }
 
-      const joined = new Table(cols);
+      const joined = tableOf(cols, rowCount);
       return wanted === "all" ? joined : joined.select([...wanted]);
     }
 
     case "concat": {
       if (node.inputs.length === 0) throw new Error("Frame.concat: no frames given");
+      // The whole planned schema is checked, also the columns that nothing uses, as `.schema` does (issue #209).
+      const names = (planArrowSchema(node).names as string[]).filter((n) => wanted === "all" || wanted.has(n));
       const tables = node.inputs.map((n) => execute(n, wanted));
       // apache-arrow 21.2.0's Table.concat() breaks getChild() ("Vector
       // constructor expects an Array of Data instances") once ANY concatenated
@@ -465,12 +458,13 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       // Filter zero-row tables out before concatenating; if every input is
       // empty, return the first one as-is (still the right schema, nothing to
       // concat).
-      const nonEmpty = tables.filter((t) => t.numRows > 0);
-      if (nonEmpty.length === 0) return tables[0] as Table;
       // Table.concat() pairs columns by position, but a pruned input may return them in another order than its schema,
       // and groupBy also returns the keys that are not wanted.
-      const names = planColumnNames(node.inputs[0] as PlanNode).filter((n) => wanted === "all" || wanted.has(n));
-      const [first, ...rest] = nonEmpty.map((t) => t.select(names)) as [Table, ...Table[]];
+      const selected = tables.map((t) => t.select(names));
+      concatSchema(selected.map((t) => t.schema)); // a lazy source may return other types than it announced
+      const nonEmpty = selected.filter((t) => t.numRows > 0);
+      if (nonEmpty.length === 0) return selected[0] as Table;
+      const [first, ...rest] = nonEmpty as [Table, ...Table[]];
       return rest.length > 0 ? first.concat(...rest) : first;
     }
   }
@@ -478,6 +472,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
 /** Public entry point: materialize a plan node's full declared output. */
 export function collectPlan(node: PlanNode): Table {
+  checkedNames(node);
   return execute(node, "all");
 }
 
@@ -543,6 +538,7 @@ async function resolveLazySources(node: PlanNode, wanted: Wanted): Promise<PlanN
 
 /** Async public entry point (issue #32): like `collectPlan`, but resolves any lazy sources in the tree first. Safe to call on a plan with NO lazy sources too — `resolveLazySources` just returns it structurally unchanged in that case, so this is a strict superset of `collectPlan`, never slower in spirit, only in the (currently unavoidable) cost of one extra tree walk. */
 export async function collectPlanAsync(node: PlanNode): Promise<Table> {
+  checkedNames(node); // before anything is read
   const resolved = await resolveLazySources(node, "all");
   return execute(resolved, "all");
 }

@@ -69,6 +69,7 @@ grouped.toRows(); // materializes here
 `float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
 `timestamp_ns`, `date32`, `decimal128`, and `list`, `struct` or `map` of those, up to two
 levels deep (`list<struct<...>>`, `struct<list<...>>`, `map<utf8, list<...>>`).
+A struct with two fields of one name is refused, because a cell is an object.
 
 | Column | A cell reads as | In `toCSV()` |
 |---|---|---|
@@ -104,6 +105,21 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 
 - **int64 and uint64 are `bigint` everywhere.** `toRows()` yields `2n`; plain
   `JSON.stringify` on those rows **throws** — use `stringifyRows()`.
+- **Column names are unique, and every name must exist.** A step that would give
+  two columns one name (`join`, `rename`, `aggregate`) throws, as does a table,
+  CSV text or Arrow file that has a name twice. For a CSV header with repeated
+  or several empty names (commas at the end of the lines), give the names:
+  `Frame.fromCSV(text, { header: ["a", "b", "x", "y"] }).drop("x", "y")`.
+  They replace the header row. When the file has no header row, pass
+  `hasHeader: false` too, or the first row of data is taken for one. When a second `join` meets a
+  `_right` from the first, pass another `suffix`. `select`, `drop`, `rename`,
+  `sortBy`, `dropNull`, `groupBy` and `join` throw for a column that does not
+  exist. To drop a column that may be missing:
+  `frame.drop(...["tmp"].filter((name) => frame.columns.includes(name)))`.
+  Any text is a name, also `__proto__`: write `rename({ ["__proto__"]: "b" })`,
+  with the brackets, or JavaScript sets the prototype of the object. Copying a
+  row that has this key with `Object.assign({}, row)` or a deep merge changes the
+  prototype of your copy, as with an object from `JSON.parse`; `{ ...row }` does not.
 - **Nulls:** comparisons on null return null, so null rows never pass a
   filter. `sortBy` puts nulls last in *both* directions. `fn.count()` counts
   nulls; `sum`/`mean` skip them; `stddev` is sample (ddof=1). Null join keys
@@ -146,6 +162,13 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 - Arithmetic on a non-numeric column throws instead of writing NaN
   (issue #102). `Frame.concat` papers over apache-arrow's zero-row
   `Table.concat` breakage (issue #31).
+- **`concat` needs the same columns with the same types**, in any order; it
+  throws otherwise, also for a frame without rows and for a column that nothing
+  uses later. Types differ too when only the time zone, a decimal's digits, the
+  type inside a list, struct or map, or the order of a struct's fields differs.
+  Nothing is converted for you. To convert a numeric or text column first
+  (`Table` is apache-arrow's):
+  `Frame.fromArrow(frame.toArrow().assign(new Table({ v: frame.getSeries("v").cast("float64").toVector() })))`.
 
 ## Tests
 
