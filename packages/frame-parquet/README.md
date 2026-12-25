@@ -59,7 +59,7 @@ of entry points by design (deviation from issue #20's sketch, documented).
   whole file — swamping any pushdown savings. Set it small for small files.
 - **Lazy scans read every matched footer up front** (schema can't be known
   otherwise), and `scanParquetLazy` type-maps *every* top-level column — a
-  file containing an INT96/MAP column throws immediately even if you never
+  file containing an INT96 column throws immediately even if you never
   select it. The eager `readParquet` path can select *around* an unsupported
   column.
 - **No file-level skipping:** neither scan does Hive-partition or
@@ -73,7 +73,13 @@ of entry points by design (deviation from issue #20's sketch, documented).
   values: `{ day: { $gte: 19783 } }`, not a `Date` or a string.
 - **Nanosecond timestamps keep only "UTC or not".** A column with any
   timezone is written as UTC-adjusted and reads back with timezone `UTC`; a
-  naive one stays naive. INT96, TIME, DECIMAL and MAP columns still throw.
+  naive one stays naive. INT96 and DECIMAL columns still throw.
+- **TIME columns have no type of their own.** With only the logical annotation
+  (what pyarrow writes) they read as the raw count in an `int32` or `int64`
+  column; with the older `TIME_MILLIS`/`TIME_MICROS` annotation they throw.
+- **MAP columns read as arrays of `[key, value]` pairs** (`map`), so keys keep
+  their type and order and repeated keys are not lost. Lists, structs and maps
+  may be nested two levels deep. A `filter` on a MAP column is not supported.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.

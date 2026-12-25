@@ -18,14 +18,14 @@
  * 64-bit builder silently wraps a value that does not fit. Both throw here
  * instead when a value is out of range. A list or struct that holds a date32,
  * a timestamp or another list or struct is assembled from children built the
- * same way.
+ * same way, and so is every map.
  */
 import { DataType, type Field, makeData, Null, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 import { columnToArray, isStoredType } from "./access.ts";
-import { describeField } from "./dtype.ts";
+import { describeField, isNestedType, mapEntryFields } from "./dtype.ts";
 
 /** Item and field types that Arrow's own list and struct builders must not be given. */
-const needsOwnBuild = (type: DataType): boolean => isStoredType(type) || DataType.isList(type) || DataType.isStruct(type);
+const needsOwnBuild = (type: DataType): boolean => isStoredType(type) || isNestedType(type);
 
 /** Build a Vector of the given Arrow type from plain JS values (bigint for timestamps/int64, null for nulls). */
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
@@ -38,6 +38,7 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   }
   if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
   if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
+  if (DataType.isMap(type)) return buildMapVector(values, type);
   // Explicit type always passed — never inference. Safe for utf8 (stays Utf8,
   // not silently dictionary-encoded), int64 (plain Int64 builder handles
   // bigint arrays fine; only the timestamp builder is broken), dictionary,
@@ -139,6 +140,27 @@ function buildStructVector(values: readonly unknown[], type: DataType): Vector {
       ),
   );
   return new Vector([makeData({ type, length: values.length, ...validity(values), children } as never)]);
+}
+
+/** A map cell is any iterable of `[key, value]` pairs: an array of pairs or a `Map`. */
+function buildMapVector(values: readonly unknown[], type: DataType): Vector {
+  const keys: unknown[] = [];
+  const items: unknown[] = [];
+  const valueOffsets = new Int32Array(values.length + 1);
+  values.forEach((v, i) => {
+    if (v !== null && v !== undefined) {
+      for (const [key, value] of v as Iterable<[unknown, unknown]>) {
+        if (key === null || key === undefined) throw new TypeError("a map key cannot be null");
+        keys.push(key);
+        items.push(value ?? null);
+      }
+    }
+    valueOffsets[i + 1] = keys.length;
+  });
+  const [keyField, valueField] = mapEntryFields(type);
+  const children = [buildChild(keys, keyField.type), buildChild(items, valueField.type)];
+  const child = makeData({ type: (type.children[0] as Field).type, length: keys.length, nullCount: 0, children } as never);
+  return new Vector([makeData({ type, length: values.length, ...validity(values), valueOffsets, child } as never)]);
 }
 
 /** Build a new Table containing only the given row indices of `table`, in that order.

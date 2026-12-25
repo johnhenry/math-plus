@@ -54,10 +54,12 @@
  * filter+projection+conversion in one straightforward, correct pass rather
  * than reimplementing hyparquet's own row assembly for the onChunk path.
  */
-import { makeData, Null, Table, Vector } from "apache-arrow";
+import { DataType, type Field, makeData, Null, Table, Vector } from "apache-arrow";
 import {
   asyncBufferFromFile,
   type AsyncBuffer,
+  type FileMetaData,
+  type SchemaTree,
   parquetMetadataAsync,
   parquetReadObjects,
   parquetSchema,
@@ -76,6 +78,44 @@ function unreachableParser(kind: string): () => never {
   return () => {
     throw new Error(`@johnhenry/math-plus-frame-parquet: ${kind} columns are not supported in v1 (should have thrown earlier, at schema mapping)`);
   };
+}
+
+/**
+ * The metadata to read rows with: the file's own, minus the annotation of MAP groups in the columns `names`. hyparquet
+ * turns an annotated map into an object, which makes every key a string, puts integer-like keys first and keeps only
+ * the last of repeated keys. Without the annotation a map arrives as what it is on disk, a struct with one repeated
+ * group of keys and values, and {@link mapsToPairs} turns that into `[key, value]` pairs.
+ */
+function withoutMapAnnotation(metadata: FileMetaData, tree: SchemaTree, names: ReadonlySet<string>): FileMetaData {
+  const inside = tree.children.flatMap((c) => new Array<boolean>(c.count).fill(names.has(c.element.name))); // per element
+  const schema = metadata.schema.map((e, i) => (inside[i - 1] && e.converted_type === "MAP" ? { ...e, converted_type: undefined } : e));
+  return { ...metadata, schema };
+}
+
+/** The top-level columns a hyparquet filter reads. */
+function filterColumns(filter: ParquetQueryFilter): string[] {
+  return Object.entries(filter).flatMap(([key, value]) =>
+    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(filterColumns) : [key.split(".")[0] as string],
+  );
+}
+
+const holdsMap = (type: DataType): boolean => DataType.isMap(type) || (type.children ?? []).some((f: Field) => holdsMap(f.type));
+
+/** `value`, a cell of type `type` as hyparquet assembled it from {@link withoutMapAnnotation}'s schema, with every map in
+ * it as `[key, value]` pairs. */
+function mapsToPairs(value: unknown, type: DataType): unknown {
+  if (value === null || value === undefined || !holdsMap(type)) return value;
+  if (DataType.isList(type)) return (value as unknown[]).map((v) => mapsToPairs(v, (type.children[0] as Field).type));
+  if (DataType.isStruct(type)) {
+    const cell = value as Record<string, unknown>;
+    return Object.fromEntries((type.children as Field[]).map((f) => [f.name, mapsToPairs(cell[f.name], f.type)]));
+  }
+  const [, valueField] = ((type.children[0] as Field).type as DataType).children as [Field, Field];
+  const [entries] = Object.values(value as Record<string, Record<string, unknown>[]>); // the only child of the MAP group
+  return (entries ?? []).map((entry) => {
+    const [key, item] = Object.values(entry);
+    return [key, mapsToPairs(item, valueField.type)];
+  });
 }
 
 /** Exported so scan-lazy.ts's schema-only metadata fetch uses the exact same
@@ -142,9 +182,15 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   // is never even inspected, same pruning philosophy as frame-arrow itself.
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
+  const withMaps = new Set(columnSchemas.filter((c) => holdsMap(arrowTypeFor(c))).map((c) => c.name));
+  const refused = options.filter && filterColumns(options.filter).find((name) => withMaps.has(name));
+  if (refused !== undefined) {
+    throw new Error(`readParquet: \`filter\` cannot be used on column "${refused}", which holds a map; read it and filter the rows instead`);
+  }
+
   const rows = (await parquetReadObjects({
     file,
-    metadata,
+    metadata: withoutMapAnnotation(metadata, tree, withMaps),
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
     columns: options.columns ? [...options.columns] : undefined,
@@ -161,7 +207,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
       // Normalize hyparquet's undefined-for-null quirk (upstream #168, seen on
       // optional nested fields; guarded here unconditionally, cheaply, for any
       // column) before it ever reaches Arrow vector construction.
-      values[i] = v === undefined ? null : v;
+      values[i] = v === undefined ? null : mapsToPairs(v, type);
     }
     vectors[col.name] = buildVector(values, type);
   }
