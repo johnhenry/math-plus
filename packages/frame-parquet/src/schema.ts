@@ -256,6 +256,9 @@ function mapGroupElement(node: SchemaTree, column = node.element.name, depth = 0
   }
   if (isMapGroup(node)) return mapMapGroup(node, column, depth);
   if (!isListGroup(node)) {
+    const names = node.children.map((field) => field.element.name);
+    const twice = names.find((name, i) => names.indexOf(name) !== i);
+    if (twice !== undefined) throw new UnsupportedParquetTypeError(column, `two fields of one struct are called "${twice}"`);
     const fields = node.children.map((field) => mapInnerField(field.element.name, field, column, depth));
     return { dtype: "struct", nestedArrowType: new Struct(fields) };
   }

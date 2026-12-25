@@ -69,6 +69,7 @@ grouped.toRows(); // materializes here
 `float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
 `timestamp_ns`, `date32`, `decimal128`, and `list`, `struct` or `map` of those, up to two
 levels deep (`list<struct<...>>`, `struct<list<...>>`, `map<utf8, list<...>>`).
+A struct with two fields of one name is refused, because a cell is an object.
 
 | Column | A cell reads as | In `toCSV()` |
 |---|---|---|
