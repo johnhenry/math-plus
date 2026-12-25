@@ -10,7 +10,18 @@ import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { DateDay, Field, List, Table, TimestampNanosecond, Uint64, vectorFromArray } from "apache-arrow";
+import {
+  DateDay,
+  Field,
+  List,
+  Struct,
+  Table,
+  TimestampMicrosecond,
+  TimestampMillisecond,
+  TimestampNanosecond,
+  Uint64,
+  vectorFromArray,
+} from "apache-arrow";
 import type { SchemaElement } from "hyparquet";
 import { col, Frame } from "@johnhenry/math-plus-frame-arrow";
 import { readParquet, UnsupportedParquetTypeError, writeParquet } from "../src/index.ts";
@@ -190,5 +201,56 @@ print(json.dumps({
     assert.deepEqual(got.d, ["2024-03-01", null, "1969-12-31", "1970-01-01"]);
     assert.deepEqual(got.ns, [String(NS), null, "-1", "0"]);
     assert.deepEqual(got.u, [String(MAX_U64), null, "0", String(2n ** 63n)]);
+  });
+});
+
+// ---- timestamps inside a list or struct (issue #205) -------------------------------------------------
+
+const US = 1700000000123456n;
+const NESTED = {
+  l: [[US, null], null, [], [-1n, 2n ** 62n + 1n]],
+  s: [{ ms: 1700000000123n, us: US }, null, { ms: null, us: -1n }, { ms: 0n, us: 2n ** 62n + 1n }],
+};
+const nestedTimestamps = () =>
+  Frame.fromArrow(
+    new Table({
+      l: buildVector(NESTED.l, new List(new Field("item", new TimestampMicrosecond("UTC"), true))),
+      s: buildVector(
+        NESTED.s,
+        new Struct([new Field("ms", new TimestampMillisecond("UTC"), true), new Field("us", new TimestampMicrosecond("UTC"), true)]),
+      ),
+    } as never),
+  );
+
+test("a timestamp_ms/us in a list or struct is written and read as its exact bigint", async () => {
+  assert.deepEqual(columnsOf(nestedTimestamps()), NESTED);
+  await withDir(async (dir) => {
+    const path = join(dir, "nested.parquet");
+    await writeParquet(nestedTimestamps(), path); // threw: the cells were numbers
+    assert.deepEqual(columnsOf(await readParquet(path)), NESTED);
+  });
+});
+
+test("pyarrow oracle: nested millisecond and microsecond timestamps in both directions", oracle, async () => {
+  await withDir(async (dir) => {
+    const ours = join(dir, "ours.parquet");
+    const theirs = join(dir, "theirs.parquet");
+    await writeParquet(nestedTimestamps(), ours);
+    const got = runPyarrowJson(`
+import json, pyarrow as pa, pyarrow.parquet as pq
+BIG = 2**62 + 1
+def ts(unit, vs): return pa.array(vs, pa.int64()).cast(pa.timestamp(unit, tz="UTC"))
+us = lambda vs: ts("us", vs)
+l = pa.ListArray.from_arrays(pa.array([0, None, 2, 2, 4], pa.int32()), us([${US}, None, -1, BIG]))
+s = pa.StructArray.from_arrays([ts("ms", [1700000000123, None, None, 0]), us([${US}, None, -1, BIG])], names=["ms", "us"], mask=pa.array([False, True, False, False]))
+t = pa.table({"l": l, "s": s})
+pq.write_table(t, ${JSON.stringify(theirs)})
+o = pq.read_table(${JSON.stringify(ours)})
+o.validate(full=True)
+print(json.dumps([o["l"].combine_chunks().equals(t["l"].combine_chunks().cast(o["l"].type)), o["s"].combine_chunks().equals(t["s"].combine_chunks()), [str(f.type) for f in o.schema]]))
+`) as unknown[];
+    assert.deepEqual(got.slice(0, 2), [true, true]);
+    assert.deepEqual(got[2], ["list<element: timestamp[us, tz=UTC]>", "struct<ms: timestamp[ms, tz=UTC], us: timestamp[us, tz=UTC]>"]);
+    assert.deepEqual(columnsOf(await readParquet(theirs)), NESTED);
   });
 });

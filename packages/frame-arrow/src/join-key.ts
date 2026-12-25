@@ -1,6 +1,6 @@
 /**
  * How `join` and `groupBy` compare keys, and the conversion of an unmatched right-hand join key into the left key
- * column's type. Both work on stored cells (`storedColumnToArray`), where a timestamp is its bigint at every level.
+ * column's type. Both work on stored cells (`columnToArray`), where a timestamp is its bigint at every level.
  *
  * A right/outer join returns one key column, typed like the left frame's, so a key that only the right frame has must
  * be converted when the two types differ. The conversion is exact or it throws: the result always equals the original

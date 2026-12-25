@@ -75,6 +75,9 @@ grouped.toRows(); // materializes here
 | `timestamp_ms`/`_us`/`_ns` | the stored epoch value in that unit, a `bigint` | ISO 8601, `Z` |
 | `int64`, `uint64` | `bigint` | decimal |
 
+A value inside a `list` or `struct` cell reads the same way; `toCSV()` writes
+such a cell as JSON, with every `bigint` as a string.
+
 `series.toDates()` turns a timestamp or `date32` column into `Date`s (for a
 date, UTC midnight). To build a day count from a `Date`, use
 `Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal and
@@ -97,8 +100,8 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 - **Timestamps:** exact bigint epoch via `toRows()`/`Series.toArray()`, but
   *inside expression evaluation* they pass through epoch-ms numbers — a
   `timestamp[us]` or `[ns]` predicate silently loses sub-ms precision. `fn.month` uses
-  the UTC calendar, ignoring tz metadata. (`groupBy` and `join` compare
-  timestamps exactly in every unit; `sortBy` does for `timestamp_ns`.)
+  the UTC calendar, ignoring tz metadata. (`groupBy`, `join` and `sortBy`
+  compare timestamps exactly in every unit.)
 - **Join and group keys are compared by exact value,** also inside a `list`
   or `struct`: an `int64` `1n` matches a `float64` `1.0`, but large integers
   are never rounded to match.

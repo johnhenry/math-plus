@@ -21,7 +21,7 @@
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
 import { type DataType, type Field, Table, type Vector } from "apache-arrow";
-import { columnToArray, keyValueAt, storedColumnToArray } from "./access.ts";
+import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
 import { evalRowwise, reduceGroup } from "./eval-expr.ts";
@@ -278,7 +278,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
       const keyColumns = keyVectors.map((v, k) => {
         const { dtype } = describeField(fieldFor(input.schema, node.keys[k] as string));
-        return { type: v.type as DataType, values: storedColumnToArray(v, dtype) };
+        return { type: v.type as DataType, values: columnToArray(v, dtype) };
       });
       const groups = new Map<string, number[]>(); // row indices, in order of first appearance
       for (let i = 0; i < input.numRows; i++) {
@@ -347,7 +347,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         new Map(
           (table.schema.fields as Field[]).map((f) => [
             f.name,
-            storedColumnToArray(table.getChild(f.name) as Vector, describeField(f).dtype),
+            columnToArray(table.getChild(f.name) as Vector, describeField(f).dtype),
           ]),
         );
       const leftValues = stored(leftTable);
