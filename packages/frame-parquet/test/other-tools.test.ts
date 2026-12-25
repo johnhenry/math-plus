@@ -1,4 +1,4 @@
-/** What hyparquet 1.35 and hyparquet-writer 0.18 add for files from and for other tools (issue #252). pyarrow is the oracle. */
+/** What hyparquet 1.35 and hyparquet-writer 0.18 fix, and what they add for other tools (issues #252 and #255). */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
+import { Field, Int32, Struct, Table, vectorFromArray } from "apache-arrow";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { readParquet, writeParquet } from "../src/index.ts";
-import { PYARROW_SKIP_REASON, PYTHON, runPyarrowJson } from "./helpers.ts";
+import { FIXTURES_DIR, PYARROW_SKIP_REASON, PYTHON, runPyarrowJson } from "./helpers.ts";
 
 const oracle = { skip: PYTHON ? false : PYARROW_SKIP_REASON };
 
@@ -54,5 +55,34 @@ for name in table.column_names:
 print(json.dumps([used, wrong]))
 `) as [boolean, unknown[]];
     assert.deepEqual([used, wrong], [true, []]);
+  });
+});
+
+const LONG_TEXTS = ["東京都渋谷区神南一丁目", "Hôtel de la Gaîté", `${"x".repeat(15)}é`];
+
+test("a filter finds text whose 16th byte is inside a character", async () => {
+  await withFile(async (path) => {
+    for (const s of LONG_TEXTS) {
+      await writeParquet(Frame.fromCSV(`s\n${s}\n${s}\n`), path);
+      for (const filter of [{ s: { $eq: s } }, { s: { $gte: s } }, { s: { $lte: s } }, { s: { $in: [s] } }]) {
+        assert.equal((await readParquet(path, { filter })).length, 2, `${s} ${Object.keys(filter.s)[0]}`);
+      }
+    }
+  });
+});
+
+// written with frame-parquet 0.0.5 (hyparquet-writer 0.16.6): each text twice, one row group per text
+test("a filter finds such text in a file from an earlier version, whose minimum and maximum are wrong", async () => {
+  const path = new URL("text_statistics_0_16_6.parquet", FIXTURES_DIR).pathname;
+  assert.deepEqual((await readParquet(path)).getSeries("s").toArray(), LONG_TEXTS.flatMap((s) => [s, s]));
+  for (const s of LONG_TEXTS) assert.deepEqual((await readParquet(path, { filter: { s: { $eq: s } } })).getSeries("s").toArray(), [s, s]);
+});
+
+test("`$not` on a field of a struct", async () => {
+  await withFile(async (path) => {
+    const v = vectorFromArray([{ x: 1 }, { x: 5 }], new Struct([new Field("x", new Int32(), true)]));
+    await writeParquet(Frame.fromArrow(new Table({ v } as never)), path);
+    const read = await readParquet(path, { filter: { "v.x": { $not: { $gt: 2 } } } });
+    assert.deepEqual(read.getSeries("v").toArray(), [{ x: 1 }]);
   });
 });

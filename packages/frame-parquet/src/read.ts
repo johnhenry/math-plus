@@ -68,7 +68,7 @@ import {
 } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { withoutNullMatches } from "./filter.ts";
+import { withoutCutText, withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector } from "./vector-build.ts";
 
@@ -95,7 +95,7 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
     const isMap = e.converted_type === "MAP" || e.logical_type?.type === "MAP";
     return isMap || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
-  return { ...metadata, schema };
+  return { ...metadata, schema, row_groups: withoutCutText(metadata.row_groups, metadata.created_by) };
 }
 
 /** The top-level columns a hyparquet filter reads. */

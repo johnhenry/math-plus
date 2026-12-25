@@ -87,6 +87,11 @@ of entry points by design (deviation from issue #20's sketch, documented).
   compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
+- **Text in files from version 0.0.5 or earlier:** the minimum and maximum of a
+  text column can be wrong when the text is longer than 16 bytes and has
+  characters outside ASCII. `readParquet` does not use them, so a `filter` finds
+  every row but skips no row groups by such a column. The same goes for other
+  files whose `created_by` is "hyparquet". Write the file again to have right ones.
 - **Data page version 2.0:** nested columns in files written with it
   (`data_page_version="2.0"` in pyarrow, not its default) often throw, above
   all lists of structs. hyparquet cannot read them yet.

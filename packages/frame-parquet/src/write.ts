@@ -358,6 +358,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   const target = new ByteWriter();
   const writer = new ParquetWriter({
     writer: target,
+    createdBy: "math-plus-frame-parquet", // not "hyparquet": see withoutCutText in filter.ts
     schema: schema ?? schemaFromColumnData({ columnData }),
     codec: HYPARQUET_CODEC[codec],
     compressors,
