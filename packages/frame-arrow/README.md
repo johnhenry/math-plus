@@ -67,7 +67,9 @@ grouped.toRows(); // materializes here
 
 `bool`, `int8`…`int32`, `uint8`…`uint32`, `int64`, `uint64`, `float32`,
 `float64`, `utf8`, `dictionary` (of utf8), `timestamp_ms`, `timestamp_us`,
-`timestamp_ns`, `date32`, and one level of `list` or `struct` of those.
+`timestamp_ns`, `date32`, and `list` or `struct` of those, up to two levels
+deep (`list<struct<...>>`, `struct<list<...>>`, `list<list<...>>`,
+`struct<struct<...>>`).
 
 | Column | A cell reads as | In `toCSV()` |
 |---|---|---|
@@ -80,8 +82,12 @@ such a cell as JSON, with every `bigint` as a string.
 
 `series.toDates()` turns a timestamp or `date32` column into `Date`s (for a
 date, UTC midnight). To build a day count from a `Date`, use
-`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal and
-deeper nesting still throw `UnsupportedTypeError`.
+`Math.floor(date.getTime() / 86400000)`. date64, time, duration, decimal, map
+and a third nesting level still throw `UnsupportedTypeError`.
+
+A list or struct cell is a plain array or object at every level. In
+`frame.schema`, a `list` column has its item type in `itemDType` (a tag) and
+`item` (the full description), a `struct` column its fields in `structFields`.
 
 If you `switch` over the exported `DType` type exhaustively, add cases for
 `"date32"`, `"timestamp_ns"` and `"uint64"`.

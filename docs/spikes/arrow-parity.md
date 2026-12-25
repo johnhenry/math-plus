@@ -259,7 +259,7 @@ The `pandas` schema-metadata blob (written by `pa.Table.from_pandas`) **survives
 
 - ~~`timestamp[ns]` as a first-class Frame type~~ added since, see below.
 - ~~`date32`~~ added since, see below. `date64`, `time32/64`, `duration`, `decimal128` — untested in this spike; decimal in particular has known JS ergonomic gaps.
-- Deeply nested types (list<struct>, struct-of-list, map) — plain list/struct work, but combinatorial null handling wasn't validated here.
+- ~~One more nesting level (list<struct>, struct-of-list)~~ added since, see below. Map and a third level — plain list/struct work, but combinatorial null handling wasn't validated here.
 - Delta dictionaries / dictionary replacement across batches in streams — untested.
 - `large_utf8`/`large_list` (64-bit offsets) — pandas doesn't emit them by default; untested.
 - pandas extension-dtype fidelity guarantees (we verified metadata passthrough works; *claiming* it means owning the metadata contract).
@@ -273,8 +273,9 @@ The list above is only ever extended by an explicit decision, one type at a time
 | `date32` (Parquet DATE) | the stored day count, a `number`. Arrow JS's own `get()` returns that day as epoch milliseconds, and its builder takes milliseconds or a `Date`, so the int32 buffer is read and written directly | `packages/frame-arrow/test/date-ns-uint64.test.ts`, `packages/frame-parquet/test/date-ns-uint64.test.ts` |
 | `timestamp_ns` (Parquet TIMESTAMP NANOS) | the stored epoch nanoseconds, a `bigint`, like the ms and µs columns. INT96 stays refused | same |
 | `uint64` (Parquet UINT_64) | `bigint`. Not covered by the spike above; Arrow JS's builder silently wraps out-of-range values, so the column is built and range-checked here | same |
+| one more nesting level: `list<struct>`, `list<list>`, `struct<list>`, `struct<struct>` | plain arrays and objects at every level, with nulls distinguished at every level. A third level stays refused | `packages/frame-arrow/test/nesting.test.ts`, `packages/frame-parquet/test/nesting.test.ts` |
 
-These hold one level down too: a `date32`, timestamp (any unit) or `uint64` inside a list or a struct reads as the same value. (Until issue #205 a nested millisecond or microsecond timestamp read as epoch milliseconds in a `number`, which is not exact.) Still open, each needing its own decision on the cell value: `time32/64`, one more nesting level, MAP and `decimal128`.
+These hold at every nesting level: a `date32`, timestamp (any unit) or `uint64` inside a list or a struct reads as the same value. (Until issue #205 a nested millisecond or microsecond timestamp read as epoch milliseconds in a `number`, which is not exact.) Still open, each needing its own decision on the cell value: `time32/64`, MAP and `decimal128`.
 
 ## Open risks
 

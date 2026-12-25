@@ -88,12 +88,13 @@ test("toDates() gives the UTC midnight of a date32 day; other columns still refu
   assert.throws(() => frame.getSeries("u").toDates(), /not a timestamp or date32 column/);
 });
 
-test("date64, second timestamps and list<list> are still refused by name", () => {
+test("date64, second timestamps and list<list<list>> are still refused by name", () => {
   const date64 = new Vector([makeData({ type: new DateMillisecond(), length: 1, nullCount: 0, data: new BigInt64Array(1) })]);
   const seconds = timestampVector([1n], new TimestampSecond(null));
   assert.throws(() => Frame.fromArrow(new Table({ d64: date64 })).schema, UnsupportedTypeError);
   assert.throws(() => Frame.fromArrow(new Table({ s: seconds })).schema, UnsupportedTypeError);
-  const nested = new List(new Field("item", new List(new Field("item", new Float64(), true)), true));
+  const inner = new List(new Field("item", new Float64(), true));
+  const nested = new List(new Field("item", new List(new Field("item", inner, true)), true));
   assert.throws(() => describeField(new Field("x", nested, true)), UnsupportedTypeError);
 });
 

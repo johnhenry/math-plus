@@ -40,17 +40,14 @@
  * Parquet, so no special-casing is needed beyond emitting plain strings).
  *
  * "list"/"struct" columns (issue #30) map to a standard Parquet LIST
- * (3-level list/element convention) or a flat STRUCT group. Nulls at every
+ * (3-level list/element convention) or a STRUCT group, also one inside the other. Nulls at every
  * level (null list vs. empty list vs. a null element; null struct vs. a
  * struct with a null field) fall straight out of hyparquet-writer's own
  * dremel encoder (`encodeNestedValues`) given a correctly-shaped explicit
  * schema and `Series.toArray()`'s already-null-preserving plain nested JS
  * values — this module doesn't reassemble or reinterpret nesting itself,
- * only builds the schema. Deeply nested types (list<struct>, struct<list>)
- * are NOT supported — matching frame-arrow's own limit (dtype.ts), a Frame
- * can't even produce such a column's `.schema` in the first place, so the
- * guards below are defense-in-depth rather than a reachable path through the
- * public `Frame` API.
+ * only builds the schema. A Frame cannot hold more than two nesting levels
+ * (frame-arrow's dtype.ts).
  *
  * hyparquet-writer's `schemaOverrides` mechanism (used below for
  * int8/16, uint8/16/32/64, timestamp_us/ns and date32) explicitly rejects nested
@@ -63,7 +60,6 @@
  * type inference isn't reimplemented here).
  */
 import { writeFile } from "node:fs/promises";
-import type { Field, List } from "apache-arrow";
 import { parquetWriteBuffer, schemaFromColumnData } from "hyparquet-writer";
 import type { ColumnSource, SchemaElement } from "hyparquet-writer";
 import type { DType, FieldDescriptor, Frame, Series } from "@johnhenry/math-plus-frame-arrow";
@@ -102,8 +98,8 @@ interface FieldPlan {
 
 /** Build the flat (non-nested) SchemaElement for one scalar DType — shared by
  * the top-level scalar-override cases in {@link planField} and by the
- * list-item/struct-field leaves in {@link planListSchema}/{@link planStructSchema},
- * which need the exact same per-leaf type mapping one level down. */
+ * list-item/struct-field leaves in {@link schemaElements}, which need the exact
+ * same per-leaf type mapping further down. */
 function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, timezone?: string | null): SchemaElement {
   const repetition_type = nullable ? "OPTIONAL" : "REQUIRED";
   switch (dtype) {
@@ -147,15 +143,7 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, time
       return { name, type: "INT32", converted_type: "UINT_32", repetition_type };
     case "list":
     case "struct":
-      // Unreachable through the public Frame API: frame-arrow's own
-      // describeField() (dtype.ts) already throws UnsupportedTypeError for
-      // list<struct>/list<list>/struct-with-a-nested-field before `frame.schema`
-      // even returns such a field — this is defense-in-depth, not a real path.
-      throw new Error(
-        `writeParquet: a list item or struct field cannot itself have dtype "${dtype}" — deeply nested Parquet ` +
-          `types (list<struct>, list<list>, struct<...list/struct...>) are not supported by @johnhenry/math-plus-frame-parquet ` +
-          `v1's write path (frame-arrow itself only supports single-level list/struct, see its dtype.ts).`,
-      );
+      throw new Error(`writeParquet: "${name}" is a ${dtype}, not a scalar`); // schemaElements() handles these
     default: {
       const exhaustive: never = dtype;
       throw new Error(`writeParquet: unhandled scalar dtype "${exhaustive as string}"`);
@@ -163,38 +151,26 @@ function scalarSchemaElement(name: string, dtype: DType, nullable: boolean, time
   }
 }
 
-/** Standard Parquet 3-level LIST convention: `optional|required group <name>
- * (LIST) { repeated group list { optional|required <item> element; } }` —
- * same shape hyparquet-writer's own VARIANT array-shredding builds
- * (src/schema.js's `buildVariantTypedValue`) and what pyarrow/hyparquet
- * recognize as list-like on read. Item nullability isn't carried on
- * frame-arrow's `FieldDescriptor` (only `itemDType` is — see dtype.ts), so
- * it's read off the Series' own Arrow `List` type instead. */
-function planListSchema(field: FieldDescriptor, series: Series): readonly SchemaElement[] {
-  const name = field.name;
-  const itemDType = field.itemDType;
-  if (!itemDType) throw new Error(`writeParquet: list column "${name}" is missing itemDType`);
-  const listType = series.toVector().type as List;
-  const itemField = listType.children[0] as Field;
-  const timezone = (itemField.type as { timezone?: string | null }).timezone;
-  const elementSchema = scalarSchemaElement("element", itemDType, itemField.nullable, timezone);
-  return [
-    { name, converted_type: "LIST", repetition_type: field.nullable ? "OPTIONAL" : "REQUIRED", num_children: 1 },
-    { name: "list", repetition_type: "REPEATED", num_children: 1 },
-    elementSchema,
-  ];
-}
-
-/** A flat STRUCT group: `optional|required group <name> { <fields...> }` —
- * frame-arrow's `FieldDescriptor.structFields` already carries each field's
- * own name/dtype/nullable (dtype.ts's `describeField` recursion), so no
- * extra Arrow-type inspection is needed here (unlike the list-item case). */
-function planStructSchema(field: FieldDescriptor): readonly SchemaElement[] {
-  const name = field.name;
-  const structFields = field.structFields;
-  if (!structFields) throw new Error(`writeParquet: struct column "${name}" is missing structFields`);
-  const children = structFields.map((sf) => scalarSchemaElement(sf.name, sf.dtype, sf.nullable, sf.timezone));
-  return [{ name, repetition_type: field.nullable ? "OPTIONAL" : "REQUIRED", num_children: children.length }, ...children];
+/** The schema elements of one field, preorder. A list is the standard Parquet 3-level LIST convention: `optional|required
+ * group <name> (LIST) { repeated group list { optional|required <item> element; } }` — same shape hyparquet-writer's own
+ * VARIANT array-shredding builds (src/schema.js's `buildVariantTypedValue`) and what pyarrow/hyparquet recognize as
+ * list-like on read. A struct is a plain group of its fields. Items and fields may be lists or structs themselves. */
+function schemaElements(name: string, field: FieldDescriptor): readonly SchemaElement[] {
+  const repetition_type = field.nullable ? "OPTIONAL" : "REQUIRED";
+  if (field.dtype === "list") {
+    if (!field.item) throw new Error(`writeParquet: list "${name}" is missing its item description`);
+    return [
+      { name, converted_type: "LIST", repetition_type, num_children: 1 },
+      { name: "list", repetition_type: "REPEATED", num_children: 1 },
+      ...schemaElements("element", field.item),
+    ];
+  }
+  if (field.dtype === "struct") {
+    const { structFields } = field;
+    if (!structFields) throw new Error(`writeParquet: struct "${name}" is missing structFields`);
+    return [{ name, repetition_type, num_children: structFields.length }, ...structFields.flatMap((sf) => schemaElements(sf.name, sf))];
+  }
+  return [scalarSchemaElement(name, field.dtype, field.nullable, field.timezone)];
 }
 
 function planField(field: FieldDescriptor, series: Series): FieldPlan {
@@ -230,9 +206,8 @@ function planField(field: FieldDescriptor, series: Series): FieldPlan {
     case "date32":
       return { column: { name, data: values }, override: scalarSchemaElement(name, dtype, nullable, field.timezone) };
     case "list":
-      return { column: { name, data: values }, overrideSubtree: planListSchema(field, series) };
     case "struct":
-      return { column: { name, data: values }, overrideSubtree: planStructSchema(field) };
+      return { column: { name, data: values }, overrideSubtree: schemaElements(name, field) };
     default: {
       const exhaustive: never = dtype;
       throw new Error(`writeParquet: unhandled dtype "${exhaustive as string}"`);

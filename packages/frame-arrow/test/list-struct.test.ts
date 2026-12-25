@@ -47,11 +47,11 @@ test("flat struct<a: float64, b: utf8> materializes to plain objects, inner null
   );
 });
 
-test("deeply nested types (list<struct>) are explicitly rejected as unsupported, not silently mishandled", () => {
+test("a third nesting level (list<list<struct>>) is explicitly rejected as unsupported, not silently mishandled", () => {
   const innerStruct = new Struct([new Field("a", new Float64(), true)]);
-  const listOfStruct = new List(new Field("item", innerStruct, true));
+  const listOfStruct = new List(new Field("item", new List(new Field("item", innerStruct, true)), true));
   const table = new Table({
-    bad: vectorFromArray([[{ a: 1 }]], listOfStruct),
+    bad: vectorFromArray([[[{ a: 1 }]]], listOfStruct),
   });
   const frame = Frame.fromArrow(table);
   assert.throws(() => frame.schema, /does not support|UnsupportedTypeError/i);

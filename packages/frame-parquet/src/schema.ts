@@ -28,28 +28,25 @@
  *   optional|required <leaf> element; } }` — legacy `converted_type: 'LIST'`
  *   and the newer `logical_type: { type: 'LIST' }` annotation are both
  *   recognized, matching what real writers emit) maps to frame-arrow's
- *   `list<T>` DType, and a flat STRUCT group (any group that isn't LIST/MAP,
- *   whose fields are themselves all leaves) maps to `struct<...>`. Nulls at
+ *   `list<T>` DType, and a STRUCT group (any group that isn't LIST/MAP)
+ *   maps to `struct<...>`. Nulls at
  *   every level — null list vs. empty list vs. a null element inside a
  *   non-null list; null struct vs. a struct with a null field — round-trip
  *   exactly, since hyparquet has already done the dremel repetition/
  *   definition-level reconstruction into plain nested JS arrays/objects by
  *   the time this package sees a row (see read.ts's module doc); this module
  *   only has to get the *type* right, not reassemble the nesting itself.
- *   Deeply nested types (list<struct>, struct<list>, list<list>) are NOT
- *   supported — frame-arrow's own Frame doesn't support them either (see
- *   its dtype.ts), so there's nothing to gain by accepting them here only to
- *   have Frame.fromArrow() reject them later; they throw
- *   {@link UnsupportedParquetTypeError} at this schema-mapping step instead,
- *   naming the column, same as every other unsupported type in this file.
+ *   One of these inside another (list<struct>, struct<list>, list<list>,
+ *   struct<struct>) works the same way (issue #174). A third level throws
+ *   {@link UnsupportedParquetTypeError} here, naming the column, because
+ *   frame-arrow has the same limit (see its dtype.ts).
  * - Deferred, throws {@link UnsupportedParquetTypeError}: INT96, TIME/DECIMAL/JSON/BSON/ENUM/UUID/
  *   FLOAT16/GEOMETRY/GEOGRAPHY/VARIANT converted or logical types, MAP
  *   columns (the outer group carries legacy `converted_type: 'MAP'` and/or
  *   `logical_type: { type: 'MAP' }` — `MAP_KEY_VALUE` only ever shows up one
  *   level down, on the inner repeated group, so it's not part of THIS check)
  *   — a real gap, not attempted here since frame-arrow has no map DType to
- *   map it to — and the deeply-nested LIST/STRUCT combinations described
- *   above.
+ *   map it to.
  *
  * Dictionary-encoded parquet columns are NOT surfaced as frame-arrow's
  * `"dictionary"` DType — hyparquet materializes them to plain strings with
@@ -198,56 +195,43 @@ function isMapGroup(child: SchemaTree): boolean {
   return child.element.converted_type === "MAP" || child.element.logical_type?.type === "MAP";
 }
 
-/** Map a Parquet LIST group (3-level convention) to frame-arrow's `list<T>`. */
-function mapListGroup(child: SchemaTree): ParquetColumnType {
-  const name = child.element.name;
-  const middle = child.children[0];
-  if (child.children.length !== 1 || !middle || middle.element.repetition_type !== "REPEATED" || middle.children.length !== 1) {
-    throw new UnsupportedParquetTypeError(name, "a LIST group not in the standard 3-level list/element repetition convention");
+/** How many LIST/STRUCT levels a column may have; the same limit as frame-arrow's (see its dtype.ts). */
+const MAX_NESTING = 2;
+
+/** Map a node inside a LIST or STRUCT group: a leaf, or a group one level further down. */
+function mapInnerField(name: string, node: SchemaTree, column: string, depth: number): Field {
+  if (node.element.repetition_type === "REPEATED") {
+    throw new UnsupportedParquetTypeError(column, `the repeated field "${node.element.name}" outside a LIST group`);
   }
-  const elementNode = middle.children[0] as SchemaTree;
-  if (elementNode.children.length > 0) {
-    throw new UnsupportedParquetTypeError(
-      name,
-      "a list of a nested type (list<struct>/list<list>) — deeply nested Parquet types are not supported " +
-        "(frame-arrow itself only supports single-level list/struct, see its dtype.ts)",
-    );
-  }
-  const itemNullable = elementNode.element.repetition_type !== "REQUIRED";
-  const item = mapLeafElement(elementNode.element);
-  const nestedArrowType = new List(new Field("item", arrowTypeFor(item), itemNullable));
-  return { dtype: "list", nestedArrowType };
+  const type = node.children.length > 0 ? mapGroupElement(node, column, depth + 1) : mapLeafElement(node.element);
+  return new Field(name, arrowTypeFor(type), node.element.repetition_type !== "REQUIRED");
 }
 
-/** Map a flat Parquet STRUCT group (every field a leaf) to frame-arrow's `struct<...>`. */
-function mapStructGroup(child: SchemaTree): ParquetColumnType {
-  const name = child.element.name;
-  const fields = child.children.map((field) => {
-    if (field.children.length > 0) {
-      throw new UnsupportedParquetTypeError(
-        name,
-        `struct field "${field.element.name}" is itself a nested group — deeply nested Parquet types are not ` +
-          "supported (frame-arrow itself only supports single-level list/struct, see its dtype.ts)",
-      );
-    }
-    const leaf = mapLeafElement(field.element);
-    const nullable = field.element.repetition_type !== "REQUIRED";
-    return new Field(field.element.name, arrowTypeFor(leaf), nullable);
-  });
-  return { dtype: "struct", nestedArrowType: new Struct(fields) };
-}
-
-/** Map a group (non-leaf) SchemaElement to frame-arrow's `list`/`struct` DType, or throw. */
-function mapGroupElement(child: SchemaTree): ParquetColumnType {
-  if (isMapGroup(child)) {
+/** Map a group (non-leaf) SchemaElement, a LIST (3-level convention) or a STRUCT, to frame-arrow's `list`/`struct`
+ * DType, or throw. `column` is the top-level column the error names and `depth` the number of groups around this one. */
+function mapGroupElement(node: SchemaTree, column = node.element.name, depth = 0): ParquetColumnType {
+  if (isMapGroup(node)) {
     throw new UnsupportedParquetTypeError(
-      child.element.name,
+      column,
       "a MAP group — Parquet MAP columns are not supported in @johnhenry/math-plus-frame-parquet v1 (LIST/STRUCT are; " +
         "frame-arrow has no map DType to map a MAP column to)",
     );
   }
-  if (isListGroup(child)) return mapListGroup(child);
-  return mapStructGroup(child);
+  if (depth === MAX_NESTING) {
+    throw new UnsupportedParquetTypeError(
+      column,
+      `"${node.path.join(".")}" is a list or struct more than ${MAX_NESTING} levels deep (frame-arrow has the same limit, see its dtype.ts)`,
+    );
+  }
+  if (!isListGroup(node)) {
+    const fields = node.children.map((field) => mapInnerField(field.element.name, field, column, depth));
+    return { dtype: "struct", nestedArrowType: new Struct(fields) };
+  }
+  const middle = node.children[0];
+  if (node.children.length !== 1 || !middle || middle.element.repetition_type !== "REPEATED" || middle.children.length !== 1) {
+    throw new UnsupportedParquetTypeError(column, "a LIST group not in the standard 3-level list/element repetition convention");
+  }
+  return { dtype: "list", nestedArrowType: new List(mapInnerField("item", middle.children[0] as SchemaTree, column, depth)) };
 }
 
 export interface ParquetColumnSchema extends ParquetColumnType {
@@ -267,14 +251,14 @@ export function topLevelColumnNames(tree: SchemaTree): string[] {
 /**
  * Map exactly the named top-level columns to frame-arrow-typed column
  * descriptors, in the given order. Throws {@link UnsupportedParquetTypeError}
- * for any of THOSE columns that's a MAP group, a deeply-nested LIST/STRUCT
- * combination, or an otherwise-unsupported leaf type — naming it — but never
+ * for any of THOSE columns that's a MAP group, a LIST/STRUCT nested too
+ * deep, or an otherwise-unsupported leaf type — naming it — but never
  * inspects, and therefore never throws on, a column that isn't in `names`.
  * This mirrors frame-arrow's own pruning philosophy
  * (packages/frame-arrow/src/plan.ts's module doc: "a column that's pruned
  * away is never read, never type-checked, and never throws") at the
  * schema-mapping step, before any row is even read. LIST (standard 3-level
- * convention) and flat STRUCT groups map to frame-arrow's `list<T>`/
+ * convention) and STRUCT groups map to frame-arrow's `list<T>`/
  * `struct<...>` — see this module's doc comment.
  */
 export function mapNamedColumns(tree: SchemaTree, names: readonly string[]): ParquetColumnSchema[] {

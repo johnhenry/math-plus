@@ -16,12 +16,16 @@
  * date32 and uint64 are also built from their buffers: Arrow's date builder
  * takes milliseconds or a `Date`, not the day count this package uses, and its
  * 64-bit builder silently wraps a value that does not fit. Both throw here
- * instead when a value is out of range. A list or struct that holds a date32
- * or timestamp is assembled from children built the same way.
+ * instead when a value is out of range. A list or struct that holds a date32,
+ * a timestamp or another list or struct is assembled from children built the
+ * same way.
  */
 import { DataType, type Field, makeData, Table, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 import { columnToArray, isStoredType } from "./access.ts";
 import { describeField } from "./dtype.ts";
+
+/** Item and field types that Arrow's own list and struct builders must not be given. */
+const needsOwnBuild = (type: DataType): boolean => isStoredType(type) || DataType.isList(type) || DataType.isStruct(type);
 
 /** Build a Vector of the given Arrow type from plain JS values (bigint for timestamps/int64, null for nulls). */
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
@@ -32,8 +36,8 @@ export function buildVector(values: readonly unknown[], type: DataType): Vector 
   if (DataType.isInt(type) && type.bitWidth === 64 && !type.isSigned) {
     return buildFixedWidth(values, type, new BigUint64Array(values.length), toUint64);
   }
-  if (DataType.isList(type) && isStoredType((type.children[0] as Field).type)) return buildListVector(values, type);
-  if (DataType.isStruct(type) && type.children.some((f: Field) => isStoredType(f.type))) return buildStructVector(values, type);
+  if (DataType.isList(type) && needsOwnBuild((type.children[0] as Field).type)) return buildListVector(values, type);
+  if (DataType.isStruct(type) && type.children.some((f: Field) => needsOwnBuild(f.type))) return buildStructVector(values, type);
   // Explicit type always passed — never inference. Safe for utf8 (stays Utf8,
   // not silently dictionary-encoded), int64 (plain Int64 builder handles
   // bigint arrays fine; only the timestamp builder is broken), dictionary,
