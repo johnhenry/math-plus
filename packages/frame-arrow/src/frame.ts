@@ -10,7 +10,6 @@ import { parseCsvToColumns } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
-import { withNullability } from "./nullable.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -21,6 +20,7 @@ import {
   type Wanted,
 } from "./plan.ts";
 import { Series } from "./series.ts";
+import { withNullability } from "./nullable.ts";
 import { frameToTensor } from "./tensor.ts";
 
 export type { FillNullValue, JoinOptions, JoinHow, SortKey, Wanted } from "./plan.ts";
