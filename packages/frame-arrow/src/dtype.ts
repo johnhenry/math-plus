@@ -245,6 +245,7 @@ export function dtypeLabel(d: FieldDescriptor): string {
     return d.timezone ? `timestamp[${unit}, ${d.timezone}]` : `timestamp[${unit}]`;
   }
   if (d.dtype === "list") return `list<${d.itemDType}>`;
+  if (d.dtype === "struct") return `struct<${(d.structFields ?? []).map((f) => `${f.name}: ${dtypeLabel(f)}`).join(", ")}>`;
   if (d.dtype === "dictionary") return "dictionary<utf8>";
   return d.dtype;
 }

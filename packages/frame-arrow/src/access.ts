@@ -89,18 +89,10 @@ export function exprValueAt(vector: Vector, index: number): unknown {
   return DataType.isDate(vector.type) ? dateDaysAt(vector, index) : (vector.get(index) as unknown);
 }
 
-/** A cell as used for ordering, grouping and join keys: like {@link exprValueAt}, but a timestamp_ns is its exact
+/** A cell as used for ordering: like {@link exprValueAt}, but a timestamp_ns is its exact
  * bigint, because distinct nanosecond values can round to the same epoch-millisecond float. */
 export function keyValueAt(vector: Vector, index: number): unknown {
   return readsStoredValue(vector.type) ? rawValueAt(vector, index) : (vector.get(index) as unknown);
-}
-
-/** Exact epoch nanoseconds of a timestamp column of any supported unit: what a join compares when the units differ. */
-export function timestampNanosAt(vector: Vector, index: number): bigint | null {
-  const raw = rawInt64At(vector, index);
-  if (raw === null) return null;
-  const unit = (vector.type as { unit?: number }).unit;
-  return unit === 1 ? raw * 1_000_000n : unit === 2 ? raw * 1_000n : raw;
 }
 
 /** True for the types that vector-build.ts builds from their buffer, never with Arrow's converting builder. */
