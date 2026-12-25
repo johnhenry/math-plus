@@ -1,5 +1,43 @@
 # @johnhenry/math-plus-web
 
+## 0.3.0
+
+### Minor Changes
+
+- a269229: **Breaking:** `frameArrow`, `@johnhenry/math-plus-web/frame-arrow` and the bundles now contain `@johnhenry/math-plus-frame-arrow` 0.1.0 and its breaking changes. For example, `select`, `drop` and `rename` throw for a column that does not exist, `concat` throws when the frames do not have the same columns with the same types, and a timestamp inside a list or struct reads as a `bigint`. That release also fixes several wrong results. Read the section 0.1.0 of the [changelog of frame-arrow](https://github.com/johnhenry/math-plus/blob/main/packages/frame-arrow/CHANGELOG.md) before you update.
+
+### Patch Changes
+
+- a2e4454: `dist/bundle/LICENSES.txt` now carries the licence text of a bundled package whose licence file is not named `LICENSE*` or `COPYING*`: `MIT-LICENSE.txt`, `LICENSE-MIT`, `UNLICENSE` and similar spellings are found. The `@johnhenry/iteration` entry used to say the package ships no licence file; it now holds that package's MIT notice. A package with more than one licence file gets each text, in file-name order.
+- Updated dependencies [6fc125b]
+- Updated dependencies [30a8962]
+- Updated dependencies [d319290]
+- Updated dependencies [df724a7]
+- Updated dependencies [e80cc71]
+- Updated dependencies [916a4ee]
+- Updated dependencies [c54b4a2]
+- Updated dependencies [e6fdae5]
+- Updated dependencies [ea1edfb]
+- Updated dependencies [b3f9740]
+- Updated dependencies [9071b17]
+- Updated dependencies [959ad01]
+- Updated dependencies [259a4b4]
+- Updated dependencies [0901ae3]
+- Updated dependencies [c42cd2e]
+- Updated dependencies [024254d]
+- Updated dependencies [573175b]
+- Updated dependencies [a514926]
+- Updated dependencies [26ed8ed]
+- Updated dependencies [019a555]
+- Updated dependencies [abdfd9d]
+  - @johnhenry/math-plus-adapter-math@0.0.6
+  - @johnhenry/math-plus-data@0.0.5
+  - @johnhenry/math-plus-tensor-core@0.2.2
+  - @johnhenry/math-plus-frame-arrow@0.1.0
+  - @johnhenry/math-plus-tensor-autograd@0.1.5
+  - @johnhenry/math-plus-fft@0.0.5
+  - @johnhenry/math-plus-signal@0.3.1
+
 ## 0.2.0
 
 ### Minor Changes

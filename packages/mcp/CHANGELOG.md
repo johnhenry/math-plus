@@ -1,5 +1,34 @@
 # @johnhenry/math-plus-mcp
 
+## 0.4.0
+
+### Minor Changes
+
+- 0c88b7f: `symbolic_simplify`, `symbolic_differentiate`, `symbolic_integrate` and `symbolic_solve` now run in the same worker thread as the tools added in 0.3.0, so one very expensive expression (for example a tall power tower `x^x^x^...`) can no longer block the server.
+
+  **Changed behaviour:** a call to one of these four tools that needs more than 5 seconds or 256 MB now returns an `isError` result instead of running until it finishes, and under heavy load it can return the "server is busy" error. Each call also pays for a worker start. Inputs that finish within the limits give the same results and messages as before. There is no switch for the old behaviour; for an unlimited computation, call `Symbolic` from `@johnhenry/math` directly. Where no worker thread is available (a browser bundle) these tools still run inline, without a limit.
+
+### Patch Changes
+
+- 6fc125b: Accept the current releases of the sibling libraries: `@johnhenry/math` is now `^0.0.1 || ^0.4.0` (was `^0.0.1`, which only matched 0.0.1), and in `math-plus-data` `@johnhenry/iteration` is now `^0.0.0 || ^0.3.0`. On Node 26 or later, a fresh install gets math 0.4.0 and iteration 0.3.0, so `instanceof` works across a shared copy and tools such as `symbolic_simplify` include the newer math fixes. Both newer releases declare `engines.node >= 26`; the older alternative is kept for Node 24. An existing lockfile keeps the old copy until you update it.
+- d319290: **Fixes wrong results.** A column called `__proto__` is kept like any other. `Frame.fromCSV`, `readParquet`, `scanParquet`, `rename`, `withColumns`, `groupBy`, `join` and every step that builds the rows again lost it, and often the other columns too, without an error. The same goes for a struct field with that name.
+
+  **The order of columns changes** when some have names such as `1` and `2`: they now keep their place. Until now a step such as `rename` or `filter`, and reading CSV or Parquet, put them first in `toArrow()`, `toCSV()` and `toIPC()`. Check code that takes such columns by position. The keys of a row object still come in JavaScript's order.
+
+  Also fixed:
+
+  - `writeParquet` of a frame with a column called `constructor` or `toString` next to a list, struct or map.
+  - A struct cell without one of its fields, as in `fillNull({ s: { a: "x" } })`, has null there. A number was 0, and a field called `constructor` got the function that every object inherits.
+  - tensor-autograd: `io.loadCheckpoint` refused a tensor called `constructor` or `toString` as a duplicate, and it and the safetensors functions lost one called `__proto__`.
+  - mcp: `tensor_pipeline` skipped the operation `constructor` instead of refusing it.
+  - `readParquet` with a `filter` on a column that the file does not have says which columns there are, as it does for `columns`.
+
+  In code that names the column, write `{ ["__proto__"]: ... }`: without the brackets JavaScript sets the prototype of the object.
+
+- 6fc125b: `symbolic_taylor` keeps its `(x - center)^n` form with `@johnhenry/math` 0.4.0, whose `simplify` would otherwise expand it back into a plain polynomial.
+- Updated dependencies [30a8962]
+  - @johnhenry/math-plus-tensor-core@0.2.2
+
 ## 0.3.0
 
 ### Minor Changes

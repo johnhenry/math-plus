@@ -1,5 +1,15 @@
 # @johnhenry/math-plus-signal
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [6fc125b]
+- Updated dependencies [30a8962]
+  - @johnhenry/math-plus-scalar-types@0.0.4
+  - @johnhenry/math-plus-tensor-core@0.2.2
+  - @johnhenry/math-plus-fft@0.0.5
+
 ## 0.3.0
 
 ### Minor Changes
