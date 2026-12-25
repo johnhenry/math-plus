@@ -68,6 +68,7 @@ import {
 } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
+import { filterWithNames, standInFor, withNames } from "./proto-name.ts";
 import { withoutNullMatches } from "./filter.ts";
 import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector, tableOf } from "./vector-build.ts";
@@ -96,35 +97,6 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
     return isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
   return { ...metadata, schema };
-}
-
-/** The name that stands for a column or field called `__proto__` while hyparquet reads: it collects the values in plain
- * objects, which cannot hold that name (issue #240). No column or field of the file has this name already. */
-function standInFor(metadata: FileMetaData): (name: string) => string {
-  let standIn = "proto";
-  while (metadata.schema.some((e) => e.name === standIn)) standIn += "_";
-  return (name) => (name === "__proto__" ? standIn : name);
-}
-
-function withNames(metadata: FileMetaData, nameOf: (name: string) => string): FileMetaData {
-  if (!metadata.schema.some((e) => nameOf(e.name) !== e.name)) return metadata;
-  return {
-    ...metadata,
-    schema: metadata.schema.map((e) => ({ ...e, name: nameOf(e.name) })),
-    row_groups: metadata.row_groups.map((group) => ({
-      ...group,
-      columns: group.columns.map((c) => ({ ...c, meta_data: c.meta_data && { ...c.meta_data, path_in_schema: c.meta_data.path_in_schema.map(nameOf) } })),
-    })),
-  };
-}
-
-function filterWithNames(filter: ParquetQueryFilter, nameOf: (name: string) => string): ParquetQueryFilter {
-  return Object.fromEntries(
-    Object.entries(filter).map(([key, value]) => [
-      key.split(".").map(nameOf).join("."),
-      ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.map((f) => filterWithNames(f, nameOf)) : value,
-    ]),
-  ) as ParquetQueryFilter;
 }
 
 /** The top-level columns a hyparquet filter reads. */
