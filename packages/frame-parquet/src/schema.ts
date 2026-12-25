@@ -294,10 +294,10 @@ export function topLevelColumnNames(tree: SchemaTree): string[] {
  * `struct<...>`/`map<...>` — see this module's doc comment.
  */
 export function mapNamedColumns(tree: SchemaTree, names: readonly string[]): ParquetColumnSchema[] {
-  const byName = new Map(tree.children.map((child) => [child.element.name, child] as const));
-  return names.map((name) => {
-    const child = byName.get(name);
+  return [...new Set(names)].map((name) => {
+    const [child, second] = tree.children.filter((c) => c.element.name === name);
     if (!child) throw new Error(`no such column "${name}"`);
+    if (second) throw new Error(`the Parquet file has more than one column called "${name}", and a Frame can hold only one; leave it out with \`columns\``);
     const nullable = child.element.repetition_type !== "REQUIRED";
     return { name, nullable, ...(child.children.length > 0 ? mapGroupElement(child) : mapLeafElement(child.element)) };
   });

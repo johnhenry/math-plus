@@ -16,6 +16,7 @@
  * path in this package follows).
  */
 import { Bool, Float64, Int64, Utf8 } from "apache-arrow";
+import { refuseRepeatedNames } from "./plan-names.ts";
 import { buildVector } from "./vector-build.ts";
 
 interface TokenizedCsv {
@@ -171,6 +172,7 @@ function arrowTypeForInferred(dtype: InferredDType) {
 /** `{name -> Vector}` columns for a `new Table(cols)` call, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
 export function parseCsvToColumns(text: string): Record<string, ReturnType<typeof buildVector>> {
   const { header, rows } = tokenizeCsv(text);
+  refuseRepeatedNames("Frame.fromCSV", header, "Give every column its own name in the header row.");
   const cols: Record<string, ReturnType<typeof buildVector>> = {};
   header.forEach((name, columnIndex) => {
     const cells = rows.map((row) => row[columnIndex] ?? "");

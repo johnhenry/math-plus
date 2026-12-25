@@ -27,6 +27,7 @@ import { AggExpr, ColumnExpr } from "./expr.ts";
 import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
+import { checkedNames, renamed } from "./plan-names.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
 import { buildVector, gatherRows, tableOf } from "./vector-build.ts";
 
@@ -129,8 +130,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
     case "select": {
       const inputWanted = requiredInputColumns(node, wanted);
       const input = execute(node.input, inputWanted);
-      const outNames = wanted === "all" ? node.columns : node.columns.filter((c) => wanted.has(c));
-      return input.select(outNames as string[]);
+      return input.select([...new Set(node.columns)].filter((c) => wanted === "all" || wanted.has(c)));
     }
 
     case "drop": {
@@ -146,7 +146,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       const input = execute(node.input, inputWanted);
       const cols: Record<string, Vector> = {};
       for (const name of input.schema.names as string[]) {
-        const outName = node.mapping[name] ?? name;
+        const outName = renamed(node.mapping, name);
         cols[outName] = input.getChild(name) as Vector;
       }
       return tableOf(cols, input.numRows);
@@ -252,7 +252,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
       for (const field of input.schema.fields as Field[]) {
         const name = field.name;
         const vector = input.getChild(name) as Vector;
-        const fillValue = isMap ? (node.value as Record<string, unknown>)[name] : node.value;
+        const fillValue = !isMap ? node.value : Object.hasOwn(node.value as object, name) ? (node.value as Record<string, unknown>)[name] : undefined;
         if (fillValue === undefined) {
           cols[name] = vector;
           continue;
@@ -475,6 +475,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
 
 /** Public entry point: materialize a plan node's full declared output. */
 export function collectPlan(node: PlanNode): Table {
+  checkedNames(node);
   return execute(node, "all");
 }
 
@@ -540,6 +541,7 @@ async function resolveLazySources(node: PlanNode, wanted: Wanted): Promise<PlanN
 
 /** Async public entry point (issue #32): like `collectPlan`, but resolves any lazy sources in the tree first. Safe to call on a plan with NO lazy sources too — `resolveLazySources` just returns it structurally unchanged in that case, so this is a strict superset of `collectPlan`, never slower in spirit, only in the (currently unavoidable) cost of one extra tree walk. */
 export async function collectPlanAsync(node: PlanNode): Promise<Table> {
+  checkedNames(node); // before anything is read
   const resolved = await resolveLazySources(node, "all");
   return execute(resolved, "all");
 }

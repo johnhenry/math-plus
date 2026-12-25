@@ -19,6 +19,7 @@ import {
   type SortKey,
   type Wanted,
 } from "./plan.ts";
+import { checkedNames, refuseRepeatedNames } from "./plan-names.ts";
 import { Series } from "./series.ts";
 import { frameToTensor } from "./tensor.ts";
 
@@ -50,6 +51,8 @@ export class Frame {
   }
 
   static fromArrow(table: Table): Frame {
+    const advice = "Rename one of them, or pick columns by position with the Arrow table's selectAt([...]), before making a Frame.";
+    refuseRepeatedNames("Frame.fromArrow", table.schema.names as string[], advice);
     return new Frame({ kind: "source", table }, table);
   }
 
@@ -83,6 +86,7 @@ export class Frame {
    * `scanParquetLazy`) to build on, not typical application code.
    */
   static fromLazySource(schema: Schema, read: (wanted: Wanted) => Promise<Table>): Frame {
+    refuseRepeatedNames("Frame.fromLazySource", schema.names as string[], "Give every column its own name.");
     return Frame.internalFromPlan({ kind: "lazySource", schema, read });
   }
 
@@ -101,10 +105,12 @@ export class Frame {
   // ---- metadata: never collects (see plan.ts doc comment) ----
 
   get schema(): FieldDescriptor[] {
+    checkedNames(this.plan);
     return describeSchema(planArrowSchema(this.plan));
   }
 
   get columns(): string[] {
+    checkedNames(this.plan);
     return planColumnNames(this.plan);
   }
 
@@ -268,7 +274,7 @@ export class GroupBy {
 
   constructor(input: PlanNode, keys: readonly string[]) {
     this.input = input;
-    this.keys = keys;
+    this.keys = [...new Set(keys)];
   }
 
   aggregate(spec: Readonly<Record<string, Expr>>): Frame {

@@ -194,6 +194,10 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     }
     wantedNames = [...options.columns];
   }
+  const twice = options.filter && allNames.find((name, i) => allNames.indexOf(name) !== i);
+  if (twice !== undefined) {
+    throw new Error(`readParquet: \`filter\` cannot be used on a file with more than one column called "${twice}"`);
+  }
   // Only the actually-requested columns are dtype-mapped (and can throw
   // UnsupportedParquetTypeError) — a column that's pruned away by `columns`
   // is never even inspected, same pruning philosophy as frame-arrow itself.
