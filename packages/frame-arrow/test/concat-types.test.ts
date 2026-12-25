@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { makeTest } from "../../../test/harness.ts";
+// @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
+const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import {
   type DataType, DateDay, Decimal, Dictionary, Field, Float32, Float64, Int, Int16, Int32, Int64, Int8, List, Map_, Struct, Table,
   TimestampMicrosecond, TimestampMillisecond, TimestampNanosecond, Uint32, Uint64, Utf8, vectorFromArray, Bool,
