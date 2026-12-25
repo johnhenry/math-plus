@@ -6,10 +6,13 @@ import {
   Bool,
   type DataType,
   Float32,
+  Field,
   Float64,
   Int32,
   Int64,
   Int8,
+  List,
+  Struct,
   Table,
   Timestamp,
   TimestampMicrosecond,
@@ -20,7 +23,8 @@ import {
   vectorFromArray,
 } from "apache-arrow";
 import { Frame } from "../src/index.ts";
-import { dateVector, timestampVector } from "./helpers.ts";
+import { dateVector, PYARROW_SKIP_REASON, PYTHON, runPyarrowJson, timestampVector } from "./helpers.ts";
+import { buildVector } from "../src/vector-build.ts";
 
 function usersFrame(): Frame {
   return Frame.fromArrow(
@@ -232,4 +236,78 @@ test("a right-only key the left type cannot hold throws and names the column and
   // inner and left joins return no right-only key, so nothing has to be converted
   const inner = keyFrame([1n], new Int64()).join(keyFrame([1n, 2n ** 64n - 1n], new Uint64()), { on: "k" });
   assert.deepEqual(inner.getSeries("k").toArray(), [1n]);
+});
+
+// ---- keys are compared exactly (issue #205) ---------------------------------------------------------
+
+const big = 2n ** 60n;
+const listOf = (item: DataType): DataType => new List(new Field("item", item, true));
+const structOf = (fields: Record<string, DataType>): DataType =>
+  new Struct(Object.entries(fields).map(([name, type]) => new Field(name, type, true)));
+const nestedFrame = (values: readonly unknown[], type: DataType): Frame =>
+  Frame.fromArrow(new Table({ k: buildVector(values, type) } as never));
+
+test("int64 join keys that round to the same number do not match", () => {
+  const left = keyFrame([big, 5n, -big], new Int64());
+  assert.deepEqual(left.join(keyFrame([big + 1n, 5n, -big - 1n], new Int64()), { on: "k" }).toRows(), [{ k: 5n }]);
+  assert.deepEqual(left.join(keyFrame([-big, big], new Int64()), { on: "k" }).toRows(), [{ k: big }, { k: -big }]);
+});
+
+test("an int64 key matches a float64 key only when the values are equal", () => {
+  const left = keyFrame([big, big + 1n, 1n], new Int64());
+  assert.deepEqual(left.join(keyFrame([2 ** 60, 1, 1.5, NaN], new Float64()), { on: "k" }).toRows(), [{ k: big }, { k: 1n }]);
+});
+
+test("timestamp_us keys further than 2^53 from the epoch are compared exactly", () => {
+  assert.equal(keyFrame([big], US).join(keyFrame([big + 1n], US), { on: "k" }).length, 0);
+  assert.equal(keyFrame([big], US).join(keyFrame([big], US), { on: "k" }).length, 1);
+});
+
+test("the int64 keys that match are those pyarrow matches", { skip: PYTHON ? false : PYARROW_SKIP_REASON }, () => {
+  const l = [big, big + 1n, big + 2n, -big, 1n, 0n];
+  const r = [big + 1n, big + 3n, -big - 1n, 1n, big + 2n];
+  const want = runPyarrowJson(
+    `
+import json, sys, pyarrow as pa
+l, r = (pa.table({"k": pa.array([int(v) for v in a.split(",")], pa.int64())}) for a in sys.argv[1:3])
+print(json.dumps([str(v) for v in sorted(l.join(r, "k", join_type="inner")["k"].to_pylist())]))
+`,
+    l.join(","),
+    r.join(","),
+  );
+  const got = keyFrame(l, new Int64()).join(keyFrame(r, new Int64()), { on: "k" }).sortBy("k").getSeries("k").toArray();
+  assert.deepEqual(got.map(String), want);
+});
+
+test("list and struct keys compare by value and convert right-only keys to the left column's inner types", () => {
+  const cases: Array<[unknown[], DataType, unknown[], DataType, unknown[]]> = [
+    [[[1, 2]], listOf(new Int32()), [[1n, 2n], [3n, null]], listOf(new Int64()), [[1, 2], [3, null]]],
+    [[[big]], listOf(new Int64()), [[big], [big + 1n]], listOf(new Int64()), [[big], [big + 1n]]],
+    [[["a"]], listOf(new Utf8()), [["a"], [], null], listOf(new Utf8()), [["a"], [], null]],
+    [[[7000n]], listOf(NS), [[7n], [8n]], listOf(US), [[7000n], [8000n]]],
+    [
+      [{ id: 1, at: 1000n }],
+      structOf({ id: new Int32(), at: NS }),
+      [{ id: 1n, at: 1n }, { id: 2n, at: 9n }],
+      structOf({ id: new Int64(), at: US }),
+      [{ id: 1, at: 1000n }, { id: 2, at: 9000n }],
+    ],
+  ];
+  for (const how of ["right", "outer"] as const) {
+    for (const [l, lt, r, rt, want] of cases) {
+      assert.deepEqual(joinedKeys(nestedFrame(l, lt), nestedFrame(r, rt), how), want, `${how} ${lt} <- ${rt}`);
+    }
+  }
+});
+
+test("a right-only list or struct key the left type cannot hold throws instead of being changed", () => {
+  const cases: Array<[unknown[], DataType, unknown[], DataType, RegExp]> = [
+    [[[1]], listOf(new Int32()), [[2.5]], listOf(new Float64()), /list<int32> on the left and list<float64>.*key \[2\.5\]/],
+    [[[1n]], listOf(MS), [[1500n]], listOf(US), /list<timestamp_ms> on the left and list<timestamp_us>/],
+    [[{ a: 1 }], structOf({ a: new Int32() }), [{ b: 1 }], structOf({ b: new Int32() }), /struct<a: int32> on the left and struct<b: int32>/],
+    [[{ a: 1 }], structOf({ a: new Int32() }), [[1]], listOf(new Int32()), /struct<a: int32> on the left and list<int32>/],
+  ];
+  for (const [l, lt, r, rt, message] of cases) {
+    assert.throws(() => joinedKeys(nestedFrame(l, lt), nestedFrame(r, rt), "outer"), { name: "RangeError", message });
+  }
 });

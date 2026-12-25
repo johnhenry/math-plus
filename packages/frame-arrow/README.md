@@ -97,12 +97,17 @@ If you `switch` over the exported `DType` type exhaustively, add cases for
 - **Timestamps:** exact bigint epoch via `toRows()`/`Series.toArray()`, but
   *inside expression evaluation* they pass through epoch-ms numbers — a
   `timestamp[us]` or `[ns]` predicate silently loses sub-ms precision. `fn.month` uses
-  the UTC calendar, ignoring tz metadata. (Sorting, grouping and joining on
-  a `timestamp_ns` column do compare exact values.)
+  the UTC calendar, ignoring tz metadata. (`groupBy` and `join` compare
+  timestamps exactly in every unit; `sortBy` does for `timestamp_ns`.)
+- **Join and group keys are compared by exact value,** also inside a `list`
+  or `struct`: an `int64` `1n` matches a `float64` `1.0`, but large integers
+  are never rounded to match.
 - **Join keys of different types:** the key column of a `right` or `outer` join
   has the left frame's type, and a key only the right frame has is converted
   to it exactly (`timestamp_us` 7 is `timestamp_ns` 7000). A key that type
-  cannot hold throws a `RangeError` naming the column and both types.
+  cannot hold throws a `RangeError` naming the column and both types. The same
+  goes for the inner types of `list` and `struct` keys; two structs need the
+  same field names in the same order.
 - **Dates are day counts in expressions too:** `col("d").gte(19783)`.
   Comparing a `date32` column with a timestamp column compares days with
   milliseconds; nothing converts for you. `fn.month` accepts both.
