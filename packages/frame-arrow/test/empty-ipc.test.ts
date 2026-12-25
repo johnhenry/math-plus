@@ -74,3 +74,11 @@ print(json.dumps({n: read(os.path.join(${JSON.stringify(dir)}, n)) for n in os.l
     rmSync(dir, { recursive: true });
   }
 });
+
+test("limit() and slice() work on a table without a record batch", () => {
+  const none = Frame.fromArrow(new Table(frame.toArrow().schema));
+  for (const step of [none.limit(1), none.slice(0, 1), none.slice(-1), none.limit(1).filter(lit(true)).limit(1)]) {
+    assert.deepEqual([step.length, step.columns, step.toRows()], [0, frame.columns, []]);
+    assert.deepEqual(Frame.fromIPC(step.toIPC()).columns, frame.columns);
+  }
+});
