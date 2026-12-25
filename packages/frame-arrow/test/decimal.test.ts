@@ -82,7 +82,7 @@ test("building a decimal column takes text, integers and numbers, and refuses wh
 
 test("comparisons are by value, not by text, and exact", () => {
   const frame = column(["9.00", "10.00", "-1.00", null], dec(10, 2));
-  const kept = (predicate: ReturnType<typeof lit>) => frame.filter(predicate).getSeries("d").toArray();
+  const kept = (predicate: Parameters<Frame["filter"]>[0]) => frame.filter(predicate).getSeries("d").toArray();
   assert.deepEqual(kept(col("d").gt(9)), ["10.00"]);
   assert.deepEqual(kept(col("d").gt("9")), ["10.00"]);
   assert.deepEqual(kept(col("d").eq("10.0")), ["10.00"]);
