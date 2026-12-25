@@ -14,14 +14,14 @@
  *   read.ts), so no precision is lost feeding them straight into this path.
  * - DATE columns arrive as day counts and are built from an `Int32Array`,
  *   because Arrow's date builder expects milliseconds. A list or struct that
- *   holds a DATE or nanosecond timestamp is assembled from children built the
+ *   holds a DATE or timestamp is assembled from children built the
  *   same way.
  */
 import { DataType, type Field, makeData, type Timestamp, Vector, vectorFromArray } from "apache-arrow";
 
 /** The item/field types whose Arrow builder would misread the stored value. */
 const needsRawBuild = (type: DataType): boolean =>
-  DataType.isDate(type) || (DataType.isTimestamp(type) && type.unit === 3); /* NANOSECOND */
+  DataType.isDate(type) || DataType.isTimestamp(type);
 
 export function buildVector(values: readonly unknown[], type: DataType): Vector {
   if (DataType.isTimestamp(type)) {

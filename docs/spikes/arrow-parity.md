@@ -274,7 +274,7 @@ The list above is only ever extended by an explicit decision, one type at a time
 | `timestamp_ns` (Parquet TIMESTAMP NANOS) | the stored epoch nanoseconds, a `bigint`, like the ms and µs columns. INT96 stays refused | same |
 | `uint64` (Parquet UINT_64) | `bigint`. Not covered by the spike above; Arrow JS's builder silently wraps out-of-range values, so the column is built and range-checked here | same |
 
-These hold one level down too: a `date32`, `timestamp_ns` or `uint64` inside a list or a struct reads as the same value. Still open, each needing its own decision on the cell value: `time32/64`, one more nesting level, MAP and `decimal128`.
+These hold one level down too: a `date32`, timestamp (any unit) or `uint64` inside a list or a struct reads as the same value. (Until issue #205 a nested millisecond or microsecond timestamp read as epoch milliseconds in a `number`, which is not exact.) Still open, each needing its own decision on the cell value: `time32/64`, one more nesting level, MAP and `decimal128`.
 
 ## Open risks
 
