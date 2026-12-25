@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { Dictionary, Field, Int32, List, RecordBatchFileReader, Struct, Table, Utf8, vectorFromArray } from "apache-arrow";
+import { type DataType, Dictionary, Field, Int32, List, Map_, RecordBatchFileReader, Struct, Table, Utf8, vectorFromArray } from "apache-arrow";
 import { Frame, lit } from "../src/index.ts";
+import { buildVector } from "../src/vector-build.ts";
 import { PYARROW_SKIP_REASON, PYTHON, runPyarrowJson } from "./helpers.ts";
 
 const dictionary = () => new Dictionary(new Utf8(), new Int32());
@@ -19,7 +20,15 @@ const frame = Frame.fromArrow(
     s: vectorFromArray([{ x: "a" }, { x: "b" }], new Struct([new Field("x", dictionary(), true)])),
   } as never),
 );
+const entries = new Struct([new Field("key", new Utf8(), false), new Field("value", new Int32(), true)]);
+const map = new Map_(new Field("entries", entries, false) as never) as unknown as DataType;
+const struct = new Struct([new Field("x", new Int32(), true), new Field("y", new List(new Field("item", new Int32(), true)), true)]);
+const columns = (type: DataType) => new Table({ i: buildVector([], new Int32()), l: buildVector([], type) });
 const EMPTY: Record<string, Frame> = {
+  "map column": Frame.fromArrow(columns(map)),
+  "struct column": Frame.fromArrow(columns(struct)),
+  "map column, filtered": Frame.fromArrow(columns(map)).filter(lit(true)),
+  "batch without children": Frame.fromArrow(columns(struct).select(["i", "l"])).concat(Frame.fromArrow(columns(struct))),
   filter: frame.filter(lit(false)),
   sortBy: frame.limit(0).sortBy("i"),
   withColumns: frame.slice(2).withColumns({ i: lit(1) }),
@@ -36,8 +45,16 @@ test("a file without rows has no record batch, and reads back with every column"
     const read = Frame.fromIPC(bytes);
     assert.deepEqual([read.length, read.columns, read.toRows()], [0, empty.columns, []], name);
     assert.deepEqual(read.sortBy("i").getSeries("l").toArray(), [], name);
-    if (name !== "withColumns") assert.deepEqual(read.concat(frame).toRows(), frame.toRows(), name); // i is float64 there
+    if (empty.columns.includes("d") && name !== "withColumns") assert.deepEqual(read.concat(frame).toRows(), frame.toRows(), name); // i is float64 there
   }
+});
+
+test("a batch without rows between others is left out", () => {
+  const table = frame.toArrow();
+  const mixed = Frame.fromArrow(new Table(table.schema, [...table.slice(1, 1).batches, ...table.batches, ...table.slice(0, 0).batches]));
+  const reader = RecordBatchFileReader.from(mixed.toIPC()) as unknown as { open(): { numRecordBatches: number } };
+  assert.equal(reader.open().numRecordBatches, 1);
+  assert.deepEqual(Frame.fromIPC(mixed.toIPC()).toRows(), frame.toRows());
 });
 
 test("pyarrow oracle: files without rows", { skip: PYTHON ? false : PYARROW_SKIP_REASON } as { skip?: string | boolean }, () => {
