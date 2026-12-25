@@ -80,6 +80,9 @@ of entry points by design (deviation from issue #20's sketch, documented).
 - **MAP columns read as arrays of `[key, value]` pairs** (`map`), so keys keep
   their type and order and repeated keys are not lost. Lists, structs and maps
   may be nested two levels deep. A `filter` on a MAP column is not supported.
+- **Data page version 2.0:** nested columns in files written with it
+  (`data_page_version="2.0"` in pyarrow, not its default) often throw, above
+  all lists of structs. hyparquet cannot read them yet.
 - **Dictionary asymmetry:** a `dictionary` column writes as plain STRING and
   reads back `utf8` (Parquet dictionary encoding is page-level, not
   schema-level) — documented v1 simplification.
