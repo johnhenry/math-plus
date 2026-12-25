@@ -20,7 +20,7 @@
  * everything else (select/drop/rename/withColumns/filter/sortBy/limit/
  * slice/groupBy/concat/fillNull/dropNull) prunes fully.
  */
-import { type DataType, type Field, Table, type Vector } from "apache-arrow";
+import { type DataType, type Field, Schema, Table, type Vector } from "apache-arrow";
 import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
@@ -499,7 +499,11 @@ async function resolveLazySources(node: PlanNode, wanted: Wanted): Promise<PlanN
 
     case "lazySource": {
       const table = await node.read(wanted);
-      return { kind: "source", table };
+      if (wanted === "all") return { kind: "source", table };
+      // A plan step above may still name a pruned column, in a computed column that nothing uses, and the planned schema
+      // needs its type.
+      const fields = (node.schema.fields as Field[]).filter((f) => !wanted.has(f.name) || (table.schema.names as string[]).includes(f.name));
+      return { kind: "source", table, schema: new Schema(fields, node.schema.metadata) };
     }
 
     case "join": {

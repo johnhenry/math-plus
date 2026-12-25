@@ -103,7 +103,12 @@ export interface JoinOptions {
 export type FillNullValue = unknown | Readonly<Record<string, unknown>>;
 
 export type PlanNode =
-  | { readonly kind: "source"; readonly table: Table }
+  | {
+      readonly kind: "source";
+      readonly table: Table;
+      /** Only for a lazy source that was read with some of its columns: the columns that `table` has or that were not asked for. */
+      readonly schema?: Schema;
+    }
   | {
       readonly kind: "lazySource";
       /** Resolved eagerly at construction time (see this file's module doc) — never a function/Promise, so `planArrowSchema` stays fully synchronous. */
@@ -142,7 +147,7 @@ export function planColumnNames(node: PlanNode): string[] {
 export function planArrowSchema(node: PlanNode): Schema {
   switch (node.kind) {
     case "source":
-      return node.table.schema;
+      return node.schema ?? node.table.schema;
 
     case "lazySource":
       return node.schema;
