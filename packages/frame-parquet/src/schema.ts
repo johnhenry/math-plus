@@ -207,10 +207,12 @@ function isListGroup(child: SchemaTree): boolean {
 }
 
 /** Legacy `MAP_KEY_VALUE` shows up on the *middle* group in some old files,
- * but the outer group (which this is about) always carries
+ * but the outer group (what this function is called with) always carries
  * `converted_type: 'MAP'` and/or `logical_type: { type: 'MAP' }` — checking
  * both covers writers that only emit one. */
-export const isMap = (e: SchemaElement): boolean => e.converted_type === "MAP" || e.logical_type?.type === "MAP";
+function isMapGroup(child: SchemaTree): boolean {
+  return child.element.converted_type === "MAP" || child.element.logical_type?.type === "MAP";
+}
 
 /** How many LIST/STRUCT/MAP levels a column may have; the same limit as frame-arrow's (see its dtype.ts). */
 const MAX_NESTING = 2;
@@ -252,7 +254,7 @@ function mapGroupElement(node: SchemaTree, column = node.element.name, depth = 0
       `"${node.path.join(".")}" is a list, struct or map more than ${MAX_NESTING} levels deep (frame-arrow has the same limit, see its dtype.ts)`,
     );
   }
-  if (isMap(node.element)) return mapMapGroup(node, column, depth);
+  if (isMapGroup(node)) return mapMapGroup(node, column, depth);
   if (!isListGroup(node)) {
     const fields = node.children.map((field) => mapInnerField(field.element.name, field, column, depth));
     return { dtype: "struct", nestedArrowType: new Struct(fields) };

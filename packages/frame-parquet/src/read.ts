@@ -69,7 +69,7 @@ import {
 import { compressors } from "hyparquet-compressors";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { withoutNullMatches } from "./filter.ts";
-import { arrowTypeFor, isDecimal, isMap, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
+import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
@@ -92,7 +92,8 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   const inside = tree.children.flatMap((c) => new Array<boolean>(c.count).fill(names.has(c.element.name))); // per element
   const schema = metadata.schema.map((e, i) => {
     if (!inside[i - 1]) return e;
-    return isMap(e) || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
+    const isMap = e.converted_type === "MAP" || e.logical_type?.type === "MAP";
+    return isMap || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
   return { ...metadata, schema };
 }
