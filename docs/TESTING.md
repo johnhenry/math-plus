@@ -70,7 +70,8 @@ directions — so every run also validates `.npy` I/O against NumPy's implementa
 
 Python resolution: `$MATH_PLUS_ORACLE_PYTHON`, else `python3` on PATH. **The suite skips (does not
 fail) when no interpreter with numpy is found** — environments that guarantee the oracle should
-assert `skipped 0`.
+assert `skipped 0`. CI fails when a test did not find its oracle. `npm test` in the root runs the packages through turbo, which
+passes only the variables that `turbo.json` names on to them: those that start with `MATH_PLUS_`.
 
 ### On NixOS (trycooy)
 

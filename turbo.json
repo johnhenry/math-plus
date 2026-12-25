@@ -21,6 +21,9 @@
       "cache": true
     },
     "test": {
+      "env": [
+        "MATH_PLUS_*"
+      ],
       "dependsOn": [
         "build"
       ],
@@ -28,6 +31,9 @@
       "cache": true
     },
     "test:bun": {
+      "env": [
+        "MATH_PLUS_*"
+      ],
       "dependsOn": [
         "build"
       ],
@@ -35,6 +41,9 @@
       "cache": true
     },
     "test:deno": {
+      "env": [
+        "MATH_PLUS_*"
+      ],
       "dependsOn": [
         "build"
       ],

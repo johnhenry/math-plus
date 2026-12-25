@@ -122,6 +122,10 @@ jobs:
           echo "### Skipped tests (node)" >> "$GITHUB_STEP_SUMMARY"
           echo "total: $(grep -c '^﹣' test.log || true)" >> "$GITHUB_STEP_SUMMARY"
           grep '^﹣' test.log | sed -E 's/.*# //' | sort | uniq -c | sort -rn | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+          # The oracles are installed above, so a test that did not find one is an error here.
+          if grep -E '﹣ .*# no python3? with ' test.log; then
+            echo "::error::Tests were skipped because they did not find their Python oracle"; exit 1
+          fi
 
       # Fails on any failing test AND on any suite where Bun ran fewer files
       # than exist (the multi-file bug's signature). Runtime `t.skip()`s are
@@ -133,7 +137,12 @@ jobs:
           MATH_PLUS_WEBGPU_HARNESS: dawn
         run: |
           npm run typecheck --workspaces --if-present
-          npm run test:bun
+          set -o pipefail
+          npm run test:bun 2>&1 | tee test-bun.log
+          # Bun does not print why a test was skipped; in these two suites the only reason is a missing pyarrow.
+          if grep -E '^(ok|FAIL) +@johnhenry/math-plus-frame-(arrow|parquet) .* skip ' test-bun.log; then
+            echo "::error::pyarrow tests were skipped"; exit 1
+          fi
 
       # Runs the env-independent examples (01-09) against the built
       # packages via their real exports maps. 10-wasm-kernels.mjs is
