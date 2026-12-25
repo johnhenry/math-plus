@@ -73,7 +73,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   values: `{ day: { $gte: 19783 } }`, not a `Date` or a string.
 - **Text in files from version 0.0.5 or earlier:** the minimum and maximum of a
   text column can be wrong when the text is longer than 16 bytes and has
-  characters outside ASCII. `readParquet` does not use them, so a `filter` finds
+  characters outside ASCII, or when emoji and characters such as `～` are in one
+  row group. `readParquet` does not use them, so a `filter` finds
   every row but skips no row groups by such a column. The same goes for other
   files whose `created_by` is "hyparquet". Write the file again to have right ones.
 - **Nanosecond timestamps keep only "UTC or not".** A column with any

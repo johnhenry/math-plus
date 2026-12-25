@@ -1,14 +1,15 @@
 /** What hyparquet 1.35 and hyparquet-writer 0.18 fix, and what they add for other tools (issues #252 and #255). */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { Field, Int32, Struct, Table, vectorFromArray } from "apache-arrow";
+import { parquetMetadata } from "hyparquet";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { readParquet, writeParquet } from "../src/index.ts";
+import { readParquet, writeParquet, writeParquetBuffer } from "../src/index.ts";
 import { FIXTURES_DIR, PYARROW_SKIP_REASON, PYTHON, runPyarrowJson } from "./helpers.ts";
 
 const oracle = { skip: PYTHON ? false : PYARROW_SKIP_REASON };
@@ -76,6 +77,12 @@ test("a filter finds such text in a file from an earlier version, whose minimum 
   const path = new URL("text_statistics_0_16_6.parquet", FIXTURES_DIR).pathname;
   assert.deepEqual((await readParquet(path)).getSeries("s").toArray(), LONG_TEXTS.flatMap((s) => [s, s]));
   for (const s of LONG_TEXTS) assert.deepEqual((await readParquet(path, { filter: { s: { $eq: s } } })).getSeries("s").toArray(), [s, s]);
+});
+
+test("a written file names this package and its version", async () => {
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  const bytes = await writeParquetBuffer(Frame.fromCSV("s\na\n"));
+  assert.equal(parquetMetadata(bytes.slice().buffer).created_by, `math-plus-frame-parquet version ${version}`);
 });
 
 test("`$not` on a field of a struct", async () => {
