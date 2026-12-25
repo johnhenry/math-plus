@@ -20,8 +20,8 @@
   },
   "dependencies": {
     "apache-arrow": "21.2.0",
-    "hyparquet": "1.28.1",
-    "hyparquet-writer": "0.16.6",
+    "hyparquet": "1.35.3",
+    "hyparquet-writer": "0.18.12",
     "hyparquet-compressors": "1.1.5",
     "@hpcc-js/wasm-zstd": "1.15.0",
     "@johnhenry/math-plus-frame-arrow": "^0.0.5"
