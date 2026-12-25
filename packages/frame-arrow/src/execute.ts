@@ -24,7 +24,7 @@ import { type DataType, type Field, Table, type Vector } from "apache-arrow";
 import { columnToArray, keyValueAt } from "./access.ts";
 import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
-import { evalRowwise, reduceGroup } from "./eval-expr.ts";
+import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
@@ -297,7 +297,7 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
             `groupBy().aggregate(): "${name}" must be built from fn.count/sum/mean/stddev, not a plain Expr`,
           );
         }
-        aggValueArrays.set(name, expr.inner ? evalRowwise(expr.inner, input) : null);
+        aggValueArrays.set(name, aggregateInput(expr, input));
       }
 
       const aggCols: Record<string, unknown[]> = {};

@@ -104,6 +104,8 @@ test("a MAP without the standard shape is refused by column name", () => {
   refused([outer, { name: "key_value", repetition_type: "REPEATED", num_children: 1 }, leaf("key")]); // no value
   refused([outer, { name: "key_value", repetition_type: "OPTIONAL", num_children: 2 }, leaf("key"), leaf("value")]);
   refused([outer, { name: "key_value", repetition_type: "REPEATED", num_children: 2 }, { name: "key", repetition_type: "REQUIRED", num_children: 1 }, leaf("x"), leaf("value")]);
+  // JavaScript would list the value before the key
+  refused([outer, { name: "key_value", repetition_type: "REPEATED", num_children: 2 }, leaf("key"), leaf("1")]);
 });
 
 test("pyarrow oracle: maps in both directions", oracle, async () => {
