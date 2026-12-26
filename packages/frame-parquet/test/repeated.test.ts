@@ -56,7 +56,7 @@ test("a repeated number is a list, on every route", async () => {
   }
 });
 
-test("repeated text, dates and decimals", async () => {
+test("repeated text, 64-bit integers and decimals", async () => {
   const text = [["a", ""], [], ["b"], ["\u00e9"]];
   assert.deepEqual(cells(await readParquetFile(bufferOf(repeated(text, [{ name: "r", type: "BYTE_ARRAY", converted_type: "UTF8" }])))), text);
   const big = [[1n], [], [2n, 9007199254740993n]];
