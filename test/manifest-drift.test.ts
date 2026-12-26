@@ -261,6 +261,17 @@ test("rewrite-dts-extensions rewrites relative .ts/.mts/.cts specifiers in every
   );
 });
 
+test("no range on @johnhenry/iteration has an older alternative", () => {
+  // npm prefers a version whose engines.node fits. For "^0.0.0 || ^0.3.0" that is iteration 0.0.0 on Node 24, which
+  // takes chunk(0), while the tests here run with the version of the lockfile. iteration 0.3 works on Node 24.
+  const ranges = discoverWorkspacePackages().flatMap(({ dir }) => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    return ["dependencies", "devDependencies", "peerDependencies"].flatMap((field) => pkg[field]?.["@johnhenry/iteration"] ?? []);
+  });
+  assert.ok(ranges.length > 0);
+  assert.deepEqual(ranges.filter((r) => r.includes("||")), []);
+});
+
 test("addSelfTypes: inserts the directive once (after a #! line), shifts the source map by one line, and skips JS without declarations", () => {
   const dir = mkdtempSync(join(tmpdir(), "dts-self-types-"));
   try {
