@@ -6,6 +6,7 @@ import type { ParquetQueryFilter, SchemaTree } from "hyparquet";
 import { isListGroup, isMapGroup } from "./schema.ts";
 
 const ORDER = ["$gt", "$gte", "$lt", "$lte"];
+const OPERATORS = [...ORDER, "$eq", "$ne", "$in", "$nin", "$not"];
 
 /**
  * `filter` for hyparquet, with nulls as other tools have them, but for `$not` and `$nor` (see above):
@@ -96,6 +97,7 @@ function conditionsOn(path: string, condition: unknown): ParquetQueryFilter[] {
   // A plain value. hyparquet matches it as it matches `$eq`, but skips row groups for operators only (issue #263).
   if (typeof condition !== "object") return [on({ $eq: condition })];
   if (Array.isArray(condition)) return [on(condition)]; // the empty list of a repeated column, which $eq does not match
+  requireOperators(path, condition);
   const { $not, ...rest } = condition as Record<string, unknown>;
   const filters: ParquetQueryFilter[] = [];
   if ($not !== undefined) filters.push({ $nor: [and(conditionsOn(path, $not))] });
@@ -105,4 +107,19 @@ function conditionsOn(path: string, condition: unknown): ParquetQueryFilter[] {
   for (const op of ["$in", "$nin"]) if (Array.isArray(rest[op]) && rest[op].includes(null)) rest[op] = [...rest[op], undefined];
   if (ORDER.some((op) => op in rest) && (rest.$nin === undefined || Array.isArray(rest.$nin))) rest.$nin = [...(rest.$nin ?? []), null];
   return Object.keys(rest).length > 0 || filters.length === 0 ? [...filters, on(rest)] : filters;
+}
+
+/** hyparquet takes every object for a set of operators, and one that it does not know matches every row (issue #267). */
+function requireOperators(path: string, condition: object): void {
+  const fail = (what: string) => {
+    throw new Error(`readParquet: \`filter\`: the condition on "${path}" ${what}`);
+  };
+  const known = `(available: ${OPERATORS.join(", ")})`;
+  const prototype = Object.getPrototypeOf(condition) as { constructor?: { name?: string } } | null;
+  const isPlain = prototype === null || Object.getPrototypeOf(prototype) === null; // also an object of another realm
+  if (condition instanceof Date) fail("is a Date; compare with the stored value, a bigint for a timestamp and a day count for a date");
+  if (!isPlain) fail(`is a ${prototype?.constructor?.name ?? "value"}, which cannot be compared`);
+  const unknown = Object.keys(condition).filter((key) => !OPERATORS.includes(key));
+  if (unknown.length > 0) fail(`has an unknown operator ${unknown.map((key) => JSON.stringify(key)).join(", ")} ${known}`);
+  if (Object.keys(condition).length === 0) fail(`has no operator ${known}`);
 }
