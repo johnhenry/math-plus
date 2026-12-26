@@ -40,7 +40,8 @@ function conditionsOn(path: string, condition: unknown): ParquetQueryFilter[] {
   const isNull = { $or: [on({ $eq: null }), on({ $eq: undefined })] };
   if (condition === null) return [isNull];
   // A plain value. hyparquet matches it as it matches `$eq`, but skips row groups for operators only (issue #263).
-  if (typeof condition !== "object" || Array.isArray(condition)) return [on({ $eq: condition })];
+  if (typeof condition !== "object") return [on({ $eq: condition })];
+  if (Array.isArray(condition)) return [on(condition)]; // the empty list of a repeated column, which $eq does not match
   const { $not, ...rest } = condition as Record<string, unknown>;
   const filters: ParquetQueryFilter[] = [];
   if ($not !== undefined) filters.push({ $nor: [and(conditionsOn(path, $not))] });
