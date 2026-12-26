@@ -92,6 +92,10 @@ date, UTC midnight). To build a day count from a `Date`, use
 `Math.floor(date.getTime() / 86400000)`. date64, time, duration,
 decimal256 and a third nesting level still throw `UnsupportedTypeError`.
 
+Text is what is stored, also when it starts with a byte order mark (U+FEFF).
+Arrow JS drops that mark, so a cell that you read from the table of `toArrow()`,
+or from `series.toVector()`, does not have it.
+
 A list or struct cell is a plain array or object at every level. In
 `frame.schema`, a `list` column has its item type in `itemDType` (a tag) and
 `item` (the full description), a `struct` column its fields in `structFields`, a `map` column its

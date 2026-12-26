@@ -97,7 +97,7 @@ export class Series<T = unknown> {
   }
 
   get(index: number): T | null {
-    return cellAt(this.vector, index, this.dtype) as T | null;
+    return cellAt(this.vector, index, this.dtype, true) as T | null;
   }
 
   toArray(): (T | null)[] {
