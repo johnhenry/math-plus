@@ -550,6 +550,8 @@ test("linalg_ops: rank is scale-independent, inv refuses singular input, shape e
   const client = await connect();
   assert.equal((await call(client, "linalg_ops", { op: "rank", a: [[1e-10, 0], [0, 1e-10]] })).json.rank, 2);
   assert.equal((await call(client, "linalg_ops", { op: "rank", a: [[1e10, 0], [0, 1e10]] })).json.rank, 2);
+  // Below the documented threshold of 1e-9, where `inv` refuses the matrix too.
+  assert.equal((await call(client, "linalg_ops", { op: "rank", a: [[1, 1], [1, 1 + 1e-13]] })).json.rank, 1);
   const sing = await call(client, "linalg_ops", { op: "inv", a: [[1, 2], [2, 4]] });
   assert.equal(sing.raw.isError, true);
   assert.match(sing.text, /^Error: a is singular or too ill-conditioned/);

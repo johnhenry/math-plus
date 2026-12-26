@@ -94,7 +94,11 @@ export function inverse(As: number[][], s: number): number[][] {
   return Array.from({ length: n }, (_, i) => cols.map((c) => (c[i] as number) / s));
 }
 
-/** Numerical rank of the scaled matrix (RREF with the engine's 1e-9 absolute threshold, which the scaling makes relative). */
+/**
+ * Numerical rank of the scaled matrix: the rows of its RREF with an entry above 1e-9, which the scaling makes relative.
+ * Not `MatrixMath.rank`: from math 0.5.0 that counts singular values above about 1e-16 of the largest one, so
+ * `[[1, 1], [1, 1 + 1e-13]]` has rank 2 there, while `inv` refuses the matrix.
+ */
 export function numericalRank(As: number[][]): number {
-  return MatrixMath.rank(As);
+  return rowsOf(MatrixMath.rref(As)).filter((row) => row.some((v) => Math.abs(v) > 1e-9)).length;
 }

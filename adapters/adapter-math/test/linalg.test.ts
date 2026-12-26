@@ -251,3 +251,27 @@ test("inv rejects a non-square matrix", () => {
   const a = Tensor.from([1, 2, 3, 4, 5, 6]).reshape([2, 3]);
   assert.throws(() => linalg.inv(a), RangeError);
 });
+
+// ---- singular matrices, and matrices of very small numbers (issue #265) -------
+
+const f64 = (rows: number[][]) => Tensor.from(rows.flat(), { dtype: "f64" }).reshape([rows.length, rows[0]!.length]);
+
+test("solve and inv throw for a singular matrix", () => {
+  const singular = f64([[1, 2], [2, 4]]);
+  const isSingular = (error: unknown) => (error as Error).name === "SingularMatrixError";
+  assert.throws(() => linalg.solve(singular, Tensor.from([1, 2])), isSingular);
+  assert.throws(() => linalg.inv(singular), isSingular);
+  assert.equal(linalg.rank(singular), 1);
+  assert.ok(linalg.conditionNumber(singular) > 1e15);
+  assert.deepEqual(linalg.leastSquares(singular, Tensor.from([1, 2])).toArray(), [1, 0]); // what solve() gave before
+});
+
+test("a regular matrix of 1e-20s is solved, and has full rank", () => {
+  const small = f64([[1e-20, 0], [0, 2e-20]]);
+  closeMatrix([linalg.solve(small, Tensor.from([1e-20, 4e-20], { dtype: "f64" })).toArray() as number[]], [[1, 2]]);
+  assert.equal(linalg.rank(small), 2);
+  close(linalg.conditionNumber(small), 2);
+  const inverse = linalg.pseudoInverse(small).toArray() as number[][];
+  close(inverse[0]![0]! * 1e-20, 1);
+  close(inverse[1]![1]! * 2e-20, 1);
+});
