@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { Field, Int32, List, Struct, Table, vectorFromArray } from "apache-arrow";
-import type { AsyncBuffer, ParquetQueryFilter } from "hyparquet";
+import { Field, Int32, List, Map_, Struct, Table, Utf8, vectorFromArray } from "apache-arrow";
+import type { AsyncBuffer, ParquetQueryFilter, SchemaElement } from "hyparquet";
+import { ByteWriter, ParquetWriter } from "hyparquet-writer";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { readParquet, readParquetFile, scanParquet, scanParquetLazy, writeParquet, writeParquetBuffer } from "../src/index.ts";
 
@@ -57,6 +58,40 @@ test("a struct field that the file does not have throws and names the ones it ha
     assert.deepEqual(await rows({ "s.x": { $eq: 1 } }), [1]);
     assert.deepEqual(await rows({ "l.0": { $gte: 3 } }), [1, 3]);
   });
+});
+
+test("a key of a map is refused, whether the map is read or not", async () => {
+  const entries = new Struct([new Field("key", new Utf8(), false), field("value")]);
+  const map = new Map_(new Field("entries", entries, false) as never);
+  const m = vectorFromArray([0, 1, 2, 3].map((i) => new Map([["color", i]])), map as never);
+  const st = new Struct([new Field("m", map as never, true), field("x")]);
+  const s = Frame.fromArrow(new Table({ s: vectorFromArray([0, 1, 2, 3].map((x) => ({ m: new Map([["color", x]]), x })), st as never) } as never));
+  await onEveryRoute(frame({ m, st: s.toArrow().getChild("s") }), async (rows) => {
+    for (const columns of [["k"], ["k", "m", "st"]]) {
+      for (const key of ["m.color", "m", "st.m.color", "st.m", "m.key_value.key"]) {
+        await assert.rejects(rows({ [key]: { $eq: 1 } }, columns), new RegExp(`cannot be used on column "${key.split(".")[0]}", which holds a map or a decimal; read it and filter the rows instead`), key);
+      }
+    }
+    assert.deepEqual(await rows({ "st.x": { $gte: 2 } }), [2, 3]);
+  });
+});
+
+test("a field of a repeated group without a LIST group throws, as a field of a list does", async () => {
+  const writer = new ByteWriter();
+  const [k, x]: SchemaElement[] = ["k", "x"].map((name) => ({ name, type: "INT32", repetition_type: "REQUIRED" }));
+  const root = { name: "root", num_children: 2 };
+  const list: SchemaElement[] = [{ name: "r", converted_type: "LIST", repetition_type: "REQUIRED", num_children: 1 }, { name: "list", repetition_type: "REPEATED", num_children: 1 }, { name: "element", repetition_type: "REQUIRED", num_children: 1 }];
+  const file = new ParquetWriter({ writer, schema: [root, k as SchemaElement, ...list, x as SchemaElement] });
+  file.write({ columnData: [{ name: "k", data: [0, 1, 2] }, { name: "r", data: [[{ x: 1 }], [], [{ x: 2 }, { x: 3 }]] }] });
+  // the writer has no repeated groups without a LIST group, but the pages are the same: only the footer differs
+  file.schema = [root, k as SchemaElement, { name: "r", repetition_type: "REPEATED", num_children: 1 }, x as SchemaElement];
+  for (const group of file.row_groups) (group.columns[1]?.meta_data as { path_in_schema: string[] }).path_in_schema = ["r", "x"];
+  file.finish();
+  const bytes = writer.getBuffer();
+  const buffer: AsyncBuffer = { byteLength: bytes.byteLength, slice: async (start, end) => bytes.slice(start, end) };
+  const rows = async (filter: ParquetQueryFilter) => (await readParquetFile(buffer, { columns: ["k"], filter })).getSeries("k").toArray();
+  await assert.rejects(rows({ "r.x": { $eq: 2 } }), /`filter`: "r" has no field "x" \(it is not a struct\)/);
+  assert.deepEqual(await rows({ "r.0.x": { $eq: 2 } }), [2]);
 });
 
 test("a column or a field with a dot in its name can be used in a filter", async () => {

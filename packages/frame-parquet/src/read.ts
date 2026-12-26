@@ -70,8 +70,8 @@ import { compressors } from "hyparquet-compressors";
 import { checkedSchema } from "./checked-schema.ts";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { filterWithNames, standInsFor, withNames } from "./proto-name.ts";
-import { pathsOf, withoutNullMatches } from "./filter.ts";
-import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
+import { pathsOf, refusal, withoutNullMatches } from "./filter.ts";
+import { arrowTypeFor, isDecimal, isMapGroup, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector, tableOf } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
@@ -100,16 +100,16 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   return { ...metadata, schema, row_groups: withoutCutText(metadata) };
 }
 
-/** Whether a filter on `path` would compare a decimal, which hyparquet reads as a rounded `number`. */
-function comparesDecimal(tree: SchemaTree, path: readonly string[]): boolean {
+/** Whether a filter on `path` would compare a cell with something in it that `is` picks: a decimal, or a map. */
+function compares(is: (node: SchemaTree) => boolean, tree: SchemaTree, path: readonly string[]): boolean {
   let node = tree;
   for (const name of path) {
     const child = node.children.find((c) => c.element.name === name);
     if (!child) break;
     node = child;
   }
-  const holdsDecimal = (n: SchemaTree): boolean => isDecimal(n.element) || n.children.some(holdsDecimal);
-  return node !== tree && holdsDecimal(node);
+  const holds = (n: SchemaTree): boolean => is(n) || n.children.some(holds);
+  return node !== tree && holds(node);
 }
 
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
@@ -216,11 +216,9 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
 
   const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
   const paths = [...filterPaths.values()];
-  const refused = paths.find(([name]) => annotated.has(name as string));
-  if (refused) {
-    throw new Error(`readParquet: \`filter\` cannot be used on column "${refused[0]}", which holds a map or a decimal; read it and filter the rows instead`);
-  }
-  const rounded = paths.find((path) => comparesDecimal(tree, path));
+  const refused = paths.find((path) => annotated.has(path[0] as string) || compares(isMapGroup, tree, path));
+  if (refused) throw refusal(refused[0] as string);
+  const rounded = paths.find((path) => compares((n) => isDecimal(n.element), tree, path));
   if (rounded) {
     throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
   }

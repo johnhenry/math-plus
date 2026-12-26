@@ -79,7 +79,7 @@ test("maps round-trip with typed keys, stored order, repeated keys and nulls", a
   });
 });
 
-test("filter: refused on a map column that is read, unchanged on the other columns", async () => {
+test("filter: refused on a map column, unchanged on the other columns", async () => {
   await withDir(async (dir) => {
     const path = join(dir, "f.parquet");
     await writeParquet(sample().withColumns({ i: lit(1) }), path);
@@ -88,8 +88,8 @@ test("filter: refused on a map column that is read, unchanged on the other colum
       await assert.rejects(readParquet(path, { filter }), /`filter` cannot be used on column "(sm|st)", which holds a map/);
     }
     assert.equal((await readParquet(path, { filter: { i: { $eq: 1 } } })).length, 4);
-    // a map that is only filtered on is still matched as the object hyparquet makes of it
-    assert.equal((await readParquet(path, { columns: ["i", "im"], filter: { sm: { $eq: { "": 0 } } } })).length, 1);
+    // the same for a map that is only filtered on (issue #261)
+    await assert.rejects(readParquet(path, { columns: ["i", "im"], filter: { sm: { $eq: { "": 0 } } } }), /`filter` cannot be used on column "sm", which holds a map/);
   });
 });
 

@@ -36,6 +36,10 @@ export function pathsOf(filter: ParquetQueryFilter, tree: SchemaTree): Map<strin
   return new Map(keys(filter).map((key) => [key, pathOf(key, tree)]));
 }
 
+/** hyparquet compares a decimal rounded, and a map as an object that has lost the types and repeats of its keys. */
+export const refusal = (column: string): Error =>
+  new Error(`readParquet: \`filter\` cannot be used on column "${column}", which holds a map or a decimal; read it and filter the rows instead`);
+
 function pathOf(key: string, tree: SchemaTree): string[] {
   const found = readings(key.split("."), tree);
   if (found.length > 1) {
@@ -43,21 +47,22 @@ function pathOf(key: string, tree: SchemaTree): string[] {
     throw new Error(`readParquet: \`filter\`: "${key}" can mean ${meanings} in this file; read the rows and filter them instead`);
   }
   if (found[0]) return found[0];
-  const { node, at, rest } = lastFound(tree, key.split("."), "");
+  const { node, path, rest } = lastFound(tree, key.split("."));
+  if (isMapGroup(node)) throw refusal(path[0] as string);
   const names = node.children.map((c) => c.element.name).join(", ");
   if (node === tree) throw new Error(`readParquet: \`filter\`: no such column "${rest[0]}" (available: ${names})`);
-  const isStruct = node.children.length > 0 && !isListGroup(node) && !isMapGroup(node);
-  throw new Error(`readParquet: \`filter\`: "${at}" has no field "${rest.join(".")}" (${isStruct ? `available: ${names}` : "it is not a struct"})`);
+  const isStruct = node.children.length > 0 && !isListGroup(node) && !isRepeated(node);
+  throw new Error(`readParquet: \`filter\`: "${path.join(".")}" has no field "${rest.join(".")}" (${isStruct ? `available: ${names}` : "it is not a struct"})`);
 }
 
 /** What the longest known names at the start of `parts` lead to, and the parts that are missing there. */
-function lastFound(node: SchemaTree, parts: string[], at: string): { node: SchemaTree; at: string; rest: string[] } {
+function lastFound(node: SchemaTree, parts: string[], path: string[] = []): { node: SchemaTree; path: string[]; rest: string[] } {
   for (let n = parts.length; n > 0; n--) {
     const name = parts.slice(0, n).join(".");
     const child = childOf(node, name);
-    if (child) return lastFound(child, parts.slice(n), at ? `${at}.${name}` : name);
+    if (child) return lastFound(child, parts.slice(n), [...path, name]);
   }
-  return { node, at, rest: parts };
+  return { node, path, rest: parts };
 }
 
 /** Every way to read `parts` as names from `node` on; a name can hold dots itself. */
@@ -70,10 +75,14 @@ function readings(parts: string[], node: SchemaTree): string[][] {
   });
 }
 
+/** A column or field that is repeated without a LIST group: a cell is a list of what `node` describes. */
+const isRepeated = (node: SchemaTree): boolean => node.path.length > 0 && node.element.repetition_type === "REPEATED";
+
 /** The column or struct field `name`, or for a number the element of a list. */
 function childOf(node: SchemaTree, name: string): SchemaTree | undefined {
   if (isMapGroup(node)) return undefined;
   if (isListGroup(node)) return /^\d+$/.test(name) ? node.children[0]?.children[0] : undefined;
+  if (isRepeated(node)) return /^\d+$/.test(name) ? { ...node, element: { ...node.element, repetition_type: "REQUIRED" } } : undefined;
   return node.children.find((c) => c.element.name === name);
 }
 
