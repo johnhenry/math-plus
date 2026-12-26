@@ -54,6 +54,7 @@ import {
 import { exprValueAt } from "./access.ts";
 import { compareDecimal, DecimalValue } from "./decimal.ts";
 import { inferExprType } from "./schema-infer.ts";
+import { hasMarks } from "./text-marks.ts";
 
 /** Value-only formulas for every {@link ScalarMathFuncName} — matches `tensor-compile`'s
  * `unaryValueAndDeriv` value branch (packages/tensor-compile/src/ir.ts) so a computed column's
@@ -108,7 +109,8 @@ function evalColumn(table: Table, name: string): unknown[] {
     throw new Error(`no such column "${name}" (available: ${(table.schema.names as string[]).join(", ")})`);
   }
   const out: unknown[] = new Array(vector.length);
-  for (let i = 0; i < vector.length; i++) out[i] = exprValueAt(vector, i);
+  const marks = hasMarks(vector);
+  for (let i = 0; i < vector.length; i++) out[i] = exprValueAt(vector, i, marks);
   return out;
 }
 

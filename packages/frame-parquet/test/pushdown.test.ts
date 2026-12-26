@@ -136,7 +136,7 @@ test("#263 a plain value skips the same row groups as $eq", async () => {
 const bufferOf = (bytes: Uint8Array): AsyncBuffer => ({ byteLength: bytes.length, slice: async (start, end) => new Uint8Array(bytes.subarray(start, end)).buffer });
 
 test("text that starts with a byte order mark keeps it, also in the statistics", async () => {
-  // written directly: Arrow JS drops the mark when a Frame hands its text over
+  // written directly, not from a Frame
   const file = parquetWriteBuffer({ columnData: [{ name: "s", data: ["apple", "\ufeffid", "zebra"] }, { name: "k", data: [0n, 1n, 2n] }] });
   const rows = async (s: unknown) => (await readParquetFile(file, { filter: { s } as never, columns: ["k"] })).getSeries("k").toArray();
   for (const [filter, expected] of [

@@ -17,8 +17,12 @@
  * buffer. The rule also holds for a date32 or timestamp inside a list or a
  * struct. A decimal128 cell is its exact decimal text (see decimal.ts), where
  * `Vector.get()` would return the four 32-bit words it is stored in.
+ *
+ * Text that starts with a byte order mark needs text-marks.ts, because `Vector.get()` drops the mark. The functions for
+ * one cell take `marks`: whether the column has such text. A caller that reads a whole column asks once.
  */
 import { DataType, type Decimal, Vector } from "apache-arrow";
+import { hasMarks, isTextType, textAt } from "./text-marks.ts";
 import { DecimalValue, unscaledAt } from "./decimal.ts";
 import { setKey } from "./keys.ts";
 import { type DType, isNestedType, isTimestampDType } from "./dtype.ts";
@@ -101,52 +105,56 @@ function storedValueAt(vector: Vector, index: number): unknown {
  * except that date32 is its stored day count, the same number `toRows()` and `Series.toArray()` return, and decimal128
  * a {@link DecimalValue}, which compares by value.
  */
-export function exprValueAt(vector: Vector, index: number): unknown {
+export function exprValueAt(vector: Vector, index: number, marks: boolean): unknown {
+  if (marks) return innerValueAt(vector, index, true); // text, or something that holds text
   if (DataType.isDecimal(vector.type)) return decimalAt(vector, index);
   return DataType.isDate(vector.type) ? dateDaysAt(vector, index) : (vector.get(index) as unknown);
 }
 
 /** A cell as used for ordering: like {@link exprValueAt}, but a timestamp is its exact
  * bigint, because distinct values can round to the same epoch-millisecond float, and a decimal128 its unscaled integer. */
-export function keyValueAt(vector: Vector, index: number): unknown {
+export function keyValueAt(vector: Vector, index: number, marks: boolean): unknown {
+  if (marks && isTextType(vector.type)) return textAt(vector, index);
   return isStoredType(vector.type) ? rawValueAt(vector, index) : (vector.get(index) as unknown);
 }
 
 /** Plain-JS value of the item or field value at `index`: the stored value of a date or timestamp, a plain array or
  * object for a list or struct inside a list or struct. */
-function innerValueAt(vector: Vector, index: number): unknown {
+function innerValueAt(vector: Vector, index: number, marks: boolean): unknown {
+  if (marks && isTextType(vector.type)) return textAt(vector, index);
   if (isStoredType(vector.type)) return storedValueAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
-  return isNestedType(vector.type) ? nestedCellAt(vector, index, raw) : raw;
+  return isNestedType(vector.type) ? nestedCellAt(vector, index, raw, marks) : raw;
 }
 
 /** The `[key, value]` pairs of a map cell, in stored order. Arrow's own `MapRow` turns every key into a string property,
  * which loses the key's type and order and all but the last of repeated keys. */
-function mapPairsAt(vector: Vector, index: number): [unknown, unknown][] {
+function mapPairsAt(vector: Vector, index: number, marks: boolean): [unknown, unknown][] {
   let i = index;
   const chunk = vector.data.find((d) => i < d.length || ((i -= d.length), false)) as (typeof vector.data)[number];
   const [start, end] = [chunk.valueOffsets[i] as number, chunk.valueOffsets[i + 1] as number];
   const entries = new Vector([chunk.children[0] as never]) as Vector;
   const [keys, values] = [entries.getChildAt(0) as Vector, entries.getChildAt(1) as Vector];
-  return Array.from({ length: end - start }, (_, k) => [innerValueAt(keys, start + k), innerValueAt(values, start + k)]);
+  return Array.from({ length: end - start }, (_, k) => [innerValueAt(keys, start + k, marks), innerValueAt(values, start + k, marks)]);
 }
 
 /** Plain-JS value of a list, struct or map cell; dates and timestamps in it are the stored value. */
-function nestedCellAt(vector: Vector, index: number, raw: unknown): unknown {
-  if (DataType.isMap(vector.type)) return mapPairsAt(vector, index);
+function nestedCellAt(vector: Vector, index: number, raw: unknown, marks: boolean): unknown {
+  if (DataType.isMap(vector.type)) return mapPairsAt(vector, index, marks);
+  const isOwn = (type: DataType) => isStoredType(type) || isNestedType(type) || (marks && isTextType(type));
   const children = vector.type.children;
   if (DataType.isList(vector.type)) {
     const items = raw as Vector;
-    return isStoredType(children[0].type) || isNestedType(children[0].type)
-      ? Array.from({ length: items.length }, (_, i) => innerValueAt(items, i))
+    return isOwn(children[0].type)
+      ? Array.from({ length: items.length }, (_, i) => innerValueAt(items, i, marks))
       : (items.toJSON() as unknown);
   }
   const out: Record<string, unknown> = {}; // Arrow's own toJSON() loses a field called __proto__
   let k = 0;
   for (const [name, value] of raw as Iterable<[string, unknown]>) {
     const { type } = children[k];
-    setKey(out, name, isStoredType(type) || isNestedType(type) ? innerValueAt(vector.getChildAt(k) as Vector, index) : value);
+    setKey(out, name, isOwn(type) ? innerValueAt(vector.getChildAt(k) as Vector, index, marks) : value);
     k++;
   }
   return out;
@@ -154,13 +162,14 @@ function nestedCellAt(vector: Vector, index: number, raw: unknown): unknown {
 
 /** A single materialized cell value, dtype-aware. List/struct/map cells are
  * flattened to plain arrays/objects/pairs (never Arrow's Vector/StructRow proxies). */
-export function cellAt(vector: Vector, index: number, dtype: DType): unknown {
+export function cellAt(vector: Vector, index: number, dtype: DType, marks: boolean): unknown {
   if (isTimestampDType(dtype)) return timestampExactAt(vector, index);
   if (dtype === "date32" || dtype === "decimal128") return storedValueAt(vector, index);
+  if (marks && isTextType(vector.type)) return textAt(vector, index);
   const raw = vector.get(index) as unknown;
   if (raw === null || raw === undefined) return null;
   if (dtype === "list" || dtype === "struct" || dtype === "map") {
-    return nestedCellAt(vector, index, raw);
+    return nestedCellAt(vector, index, raw, marks);
   }
   return raw;
 }
@@ -168,6 +177,7 @@ export function cellAt(vector: Vector, index: number, dtype: DType): unknown {
 /** Materialize an entire column to a plain JS array (dtype-aware, null-safe). */
 export function columnToArray(vector: Vector, dtype: DType): unknown[] {
   const out: unknown[] = new Array(vector.length);
-  for (let i = 0; i < vector.length; i++) out[i] = cellAt(vector, i, dtype);
+  const marks = hasMarks(vector);
+  for (let i = 0; i < vector.length; i++) out[i] = cellAt(vector, i, dtype, marks);
   return out;
 }
