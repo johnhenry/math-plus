@@ -4,7 +4,8 @@
  * #236), so `toIPC` puts the values of those with one id together and renumbers the cells.
  *
  * Another change of the same columns is made when a table comes in: int64 and uint64 indices become int32, because Arrow
- * JS looks a value up with the index as it is, a bigint, and throws (issue #249). Each batch keeps its dictionary.
+ * JS looks a value up with the index as it is, a bigint, and throws (issue #249). Each batch keeps its dictionary. An index
+ * that the dictionary does not have throws there: it would read as "" in one place and as null in another (issue #274).
  */
 import { type Data, DataType, Dictionary, Field, Int32, makeData, RecordBatch, Schema, Struct, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
 
@@ -72,13 +73,30 @@ function isShown(list: Data, j: number, shown: (i: number) => boolean): boolean 
   return low < list.length && Number(list.valueOffsets[low]) <= j && list.getValid(low) && shown(low);
 }
 
-/** `chunk` with `type`, which {@link newType} made from `old`. `column` is for errors, and `shown` tells whether a cell is
- * outside every null list, struct or map. */
-function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>, column: string, shown: (i: number) => boolean = () => true): Data {
+/** Throws when a cell of `chunk` has an index that its dictionary does not have. `shown` tells whether a cell is outside
+ * every null list, struct or map. */
+function requireIndices(chunk: Data, column: string, shown: (i: number) => boolean = () => true): void {
+  const { type, length } = chunk;
+  if (!DataType.isDictionary(type)) {
+    const inner = DataType.isStruct(type) ? (i: number) => chunk.getValid(i) && shown(i) : (j: number) => isShown(chunk, j, shown);
+    for (const child of chunk.children ?? []) if (child) requireIndices(child, column, inner);
+    return;
+  }
+  const indices = chunk.values as ArrayLike<number>; // or of bigint
+  const size = chunk.dictionary?.length ?? 0;
+  for (let i = 0; i < length; i++) {
+    const index = indices[i] as number;
+    if (!(index >= 0 && index < size) && chunk.getValid(i) && shown(i)) {
+      throw new RangeError(`column "${column}": a cell has the dictionary index ${index}, but the dictionary has ${size} values`);
+    }
+  }
+}
+
+/** `chunk` with `type`, which {@link newType} made from `old`. */
+function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>): Data {
   if (!DataType.isDictionary(old)) {
     if (type === old) return chunk;
-    const inner = DataType.isStruct(old) ? (i: number) => chunk.getValid(i) && shown(i) : (j: number) => isShown(chunk, j, shown);
-    const children = (chunk.children ?? []).map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged, column, inner));
+    const children = (chunk.children ?? []).map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged));
     return chunk.clone(type, chunk.offset, chunk.length, chunk.nullCount, chunk as never, children);
   }
   const into = merged.get(old.id);
@@ -91,10 +109,7 @@ function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap
   let nullCount = 0;
   for (let i = 0; i < length; i++) {
     const index = Number(chunk.values[i]);
-    const isInside = index >= 0 && index < size;
-    if (!into.numbers && !isInside && chunk.getValid(i) && shown(i)) {
-      throw new RangeError(`column "${column}": a cell has the dictionary index ${chunk.values[i]}, but the dictionary has ${size} values`);
-    }
+    const isInside = index >= 0 && index < size; // else nothing shows the cell, see requireIndices
     const number = !chunk.getValid(i) || !isInside ? null : into.numbers ? numbers?.[index] : index;
     if (number === null || number === undefined) {
       nullCount++;
@@ -112,8 +127,18 @@ type Found = Map<number, { type: Dictionary; dictionaries: Set<Vector> }>;
 export const withSingleDictionaries = (table: Table): Table =>
   changed(table, (type, dictionaries) => (dictionaries.size > 1 ? merge(type, dictionaries) : undefined));
 
-/** `table` with int32 in place of int64 and uint64 indices. Returns the same table when it has none. */
-export const withInt32Indices = (table: Table): Table => changed(table, narrow);
+/**
+ * `table` as a Frame can read it: with int32 in place of int64 and uint64 indices. Returns the same table when it has none.
+ * Throws for an index that is not in the dictionary.
+ */
+export function withReadableIndices(table: Table): Table {
+  (table.schema.fields as Field[]).forEach((f, i) => {
+    if (holdsDictionary(f.type)) for (const b of table.batches) if (b.data.children[i]) requireIndices(b.data.children[i] as Data, f.name);
+  });
+  return changed(table, narrow);
+}
+
+const holdsDictionary = (type: DataType): boolean => DataType.isDictionary(type) || ((type.children ?? []) as Field[]).some((f) => holdsDictionary(f.type));
 
 /** The same for the schema of a table that is not read yet. */
 export function schemaWithInt32Indices(schema: Schema): Schema {
@@ -150,7 +175,7 @@ function changed(table: Table, change: Change): Table {
   if (merged.size === 0) return table;
   const schema = new Schema(fields.map((f) => newField(f, merged)), table.schema.metadata);
   const batches = table.batches.map((b) => {
-    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged, (fields[i] as Field).name));
+    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged));
     return new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: b.numRows, nullCount: 0, children } as never) as never);
   });
   return new Table(schema, batches);

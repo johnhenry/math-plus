@@ -26,7 +26,7 @@ import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
 import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
 import { concatSchema } from "./concat-schema.ts";
-import { withInt32Indices } from "./ipc-dictionaries.ts";
+import { withReadableIndices } from "./ipc-dictionaries.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { checkedNames, renamed } from "./plan-names.ts";
@@ -500,7 +500,7 @@ async function resolveLazySources(node: PlanNode, wanted: Wanted): Promise<PlanN
       return node; // nothing lazy here, structurally unchanged
 
     case "lazySource": {
-      const table = withInt32Indices(await node.read(wanted));
+      const table = withReadableIndices(await node.read(wanted));
       if (wanted === "all") return { kind: "source", table };
       // A plan step above may still name a pruned column, in a computed column that nothing uses, and the planned schema
       // needs its type.

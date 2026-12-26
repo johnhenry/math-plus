@@ -11,7 +11,7 @@ import { type FromCsvOptions, parseCsvToTable } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
-import { schemaWithInt32Indices, withInt32Indices, withSingleDictionaries } from "./ipc-dictionaries.ts";
+import { schemaWithInt32Indices, withReadableIndices, withSingleDictionaries } from "./ipc-dictionaries.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -57,7 +57,7 @@ export class Frame {
   static fromArrow(table: Table): Frame {
     const advice = "Rename one of them, or pick columns by position with the Arrow table's selectAt([...]), before making a Frame.";
     refuseRepeatedNames("Frame.fromArrow", table.schema.names as string[], advice);
-    const readable = withInt32Indices(table);
+    const readable = withReadableIndices(table);
     return new Frame({ kind: "source", table: readable }, readable);
   }
 
