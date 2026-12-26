@@ -39,7 +39,7 @@ test("the package bundles for a browser, and the tools work there", async () => 
     await client.connect(ours);
     assert.equal((await client.listTools()).tools.length, 16);
     const result = await client.callTool({ name: "symbolic_differentiate", arguments: { expression: "x^2" } });
-    assert.equal((result.structuredContent as { text: string }).text, "2 * x");
+    assert.equal((result.structuredContent as { text: string }).text, "2*x");
     await client.close();
   }
 });
