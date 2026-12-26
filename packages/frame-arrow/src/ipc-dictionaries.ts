@@ -61,11 +61,24 @@ function newField(field: Field, merged: ReadonlyMap<number, Merged>): Field {
   return type === field.type ? field : new Field(field.name, type, field.nullable, field.metadata);
 }
 
-/** `chunk` with `type`, which {@link newType} made from `old`. */
-function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>): Data {
+/** Whether something shows the item `j` of a list or map: nothing defines what the items of a null list hold. */
+function isShown(list: Data, j: number, shown: (i: number) => boolean): boolean {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (Number(list.valueOffsets[middle + 1]) <= j) low = middle + 1;
+    else high = middle;
+  }
+  return low < list.length && Number(list.valueOffsets[low]) <= j && list.getValid(low) && shown(low);
+}
+
+/** `chunk` with `type`, which {@link newType} made from `old`. `column` is for errors, and `shown` tells whether a cell is
+ * outside every null list, struct or map. */
+function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>, column: string, shown: (i: number) => boolean = () => true): Data {
   if (!DataType.isDictionary(old)) {
     if (type === old) return chunk;
-    const children = (chunk.children ?? []).map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged));
+    const inner = DataType.isStruct(old) ? (i: number) => chunk.getValid(i) && shown(i) : (j: number) => isShown(chunk, j, shown);
+    const children = (chunk.children ?? []).map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged, column, inner));
     return chunk.clone(type, chunk.offset, chunk.length, chunk.nullCount, chunk as never, children);
   }
   const into = merged.get(old.id);
@@ -78,7 +91,11 @@ function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap
   let nullCount = 0;
   for (let i = 0; i < length; i++) {
     const index = Number(chunk.values[i]);
-    const number = !chunk.getValid(i) || index < 0 || index >= size ? null : into.numbers ? numbers?.[index] : index;
+    const isInside = index >= 0 && index < size;
+    if (!into.numbers && !isInside && chunk.getValid(i) && shown(i)) {
+      throw new RangeError(`column "${column}": a cell has the dictionary index ${chunk.values[i]}, but the dictionary has ${size} values`);
+    }
+    const number = !chunk.getValid(i) || !isInside ? null : into.numbers ? numbers?.[index] : index;
     if (number === null || number === undefined) {
       nullCount++;
       continue;
@@ -133,7 +150,7 @@ function changed(table: Table, change: Change): Table {
   if (merged.size === 0) return table;
   const schema = new Schema(fields.map((f) => newField(f, merged)), table.schema.metadata);
   const batches = table.batches.map((b) => {
-    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged));
+    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged, (fields[i] as Field).name));
     return new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: b.numRows, nullCount: 0, children } as never) as never);
   });
   return new Table(schema, batches);

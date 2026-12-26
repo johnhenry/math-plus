@@ -66,6 +66,38 @@ test("inside a list and a struct", () => {
   }
 });
 
+/** An int64 or uint64 column of the cells `x` and the one with `index`. */
+function withIndex(Index: Wide, index: bigint): Data {
+  const type = new Dictionary(new Utf8(), new Index() as never, 7);
+  const data = new (Index === Int64 ? BigInt64Array : BigUint64Array)([0n, index]);
+  return makeData({ type, length: 2, nullCount: 0, data, dictionary: vectorFromArray(LETTERS, new Utf8()) } as never) as Data;
+}
+
+test("an index outside the dictionary throws, and names the column and the index", async () => {
+  for (const [index, Index] of [[-1n, Int64], [3n, Int64], [5n, Uint64], [2n ** 31n, Int64], [2n ** 32n + 1n, Uint64], [2n ** 63n - 1n, Int64]] as [bigint, Wide][]) {
+    const table = tableOf(withIndex(Index, index));
+    const message = new RegExp(`column "d": a cell has the dictionary index ${index}, but the dictionary has 3 values`);
+    assert.throws(() => Frame.fromArrow(table), message);
+    assert.throws(() => Frame.fromIPC(tableToIPC(table, "file")), message);
+    await assert.rejects(Frame.fromLazySource(table.schema, async () => table).collectAsync(), message);
+  }
+});
+
+test("such an index under a null list or struct is no error, but one in a cell that is shown is", () => {
+  const child = withIndex(Int64, 9n); // "x", and the index 9
+  const nulls = (...valid: number[]) => ({ nullBitmap: Uint8Array.of(valid.reduce((bits, v, i) => bits | (v << i), 0)), nullCount: valid.filter((v) => v === 0).length });
+  const struct = (...valid: number[]) => makeData({ type: new Struct([new Field("a", child.type, true)]), length: 2, ...nulls(...valid), children: [child] } as never) as Data;
+  const list = (offsets: number[], item: Data, ...valid: number[]) =>
+    makeData({ type: new List(new Field("item", item.type, true)), length: valid.length, ...nulls(...valid), valueOffsets: Int32Array.from(offsets), child: item } as never) as Data;
+  assert.deepEqual(texts(Frame.fromArrow(tableOf(struct(1, 0)))), [{ a: "x" }, null]);
+  assert.deepEqual(texts(Frame.fromArrow(tableOf(list([0, 1, 1, 2, 2], child, 1, 1, 0, 1)))), [["x"], [], null, []]);
+  assert.deepEqual(texts(Frame.fromArrow(tableOf(list([0, 1], child, 1)))), [["x"]]); // not in any list
+  assert.deepEqual(texts(Frame.fromArrow(tableOf(list([0, 2], struct(1, 0), 1)))), [[{ a: "x" }, null]]);
+  for (const data of [struct(1, 1), list([0, 1, 1, 2], child, 1, 1, 1), list([0, 2], struct(1, 1), 1)]) {
+    assert.throws(() => Frame.fromArrow(tableOf(data)), /column "d": a cell has the dictionary index 9/);
+  }
+});
+
 test("from Arrow IPC, back to it, and from a lazy source", async () => {
   for (const [, Index] of WIDE) {
     const table = tableOf(cells(Index, NUMBERS));
