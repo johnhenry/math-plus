@@ -7,7 +7,11 @@ import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { scanParquet } from "../src/index.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { col, Frame, lit } from "@johnhenry/math-plus-frame-arrow";
+import { scanParquet, scanParquetLazy, writeParquet } from "../src/index.ts";
 
 const SCAN_DIR = new URL("fixtures/scan/", import.meta.url).pathname;
 
@@ -46,4 +50,50 @@ test("scanParquet: a literal (wildcard-free) path that does not exist throws the
 
 test("scanParquet: a pattern matching nothing throws a clear error", async () => {
   await assert.rejects(() => scanParquet(`${SCAN_DIR}nope-*.parquet`), /no files matched pattern/);
+});
+
+test("scanParquet, scanParquetLazy: files with different types throw, unless `columns` leaves the column out (issue #209)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "frame-parquet-scan-"));
+  try {
+    const frame = Frame.fromCSV("a,b\n1,2\n");
+    await writeParquet(frame, join(dir, "0.parquet"));
+    await writeParquet(frame.withColumns({ b: col("b").add(lit(0.5)) }), join(dir, "1.parquet"));
+    const pattern = join(dir, "*.parquet");
+    for (const scan of [scanParquet, scanParquetLazy]) {
+      const files = `"b" is int64 in ${join(dir, "0.parquet")} and float64 in ${join(dir, "1.parquet")}`;
+      const advice = 'Pass columns: ["a"] to read the columns that all the files share.';
+      await assert.rejects(scan(pattern), (e: Error) => e.message.startsWith(`${scan.name}: `) && e.message.includes(files) && e.message.includes(advice));
+    }
+    const shared = await scanParquetLazy(pattern, { columns: ["a"], filter: { b: { $gt: 2 } } });
+    assert.deepEqual(shared.columns, ["a"]);
+    assert.deepEqual((await shared.collectAsync()).toRows(), [{ a: 1n }]);
+    assert.deepEqual((await (await scanParquetLazy(pattern, { columns: ["a"] })).withColumns({ x: col("a") }).select("x").collectAsync()).toRows(), [{ x: 1n }, { x: 1n }]);
+    assert.deepEqual((await scanParquet(pattern, { columns: ["a"] })).toRows(), [{ a: 1n }, { a: 1n }]);
+    const one = join(dir, "0.parquet");
+    assert.deepEqual((await scanParquetLazy(one, { columns: ["b", "a"] })).columns, ["b", "a"]);
+    assert.deepEqual((await (await scanParquetLazy(one, { columns: ["b", "a"] })).collectAsync()).toArrow().schema.names, ["b", "a"]);
+    await assert.rejects(scanParquetLazy(one, { columns: ["zz"] }), /no such column "zz" \(available: a, b\)/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test("scanParquet, scanParquetLazy: the `columns` in the error are the ones that all the files share", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "frame-parquet-scan-"));
+  try {
+    const texts = ["a,b,c,d\n1,2,3,4\n", "d,c,b,a\n8,7,6,5\n", "a,b,c,e\n1,2,3.5,4\n", "a,c,d\n1,2,3\n"];
+    for (const [i, text] of texts.entries()) await writeParquet(Frame.fromCSV(text), join(dir, `${i}.parquet`));
+    const pattern = join(dir, "*.parquet");
+    const [zero, two] = [join(dir, "0.parquet"), join(dir, "2.parquet")];
+    for (const scan of [scanParquet, scanParquetLazy]) {
+      const message = await scan(pattern).then(() => "", (e: Error) => e.message);
+      assert.ok(message.includes(`: "c" is int64 in ${zero} and float64 in ${two}; "d" is only in ${zero}; "e" is only in ${two}. Pass columns: ["a"] to read`), message);
+      const columns = JSON.parse(/columns: (\[.*?\])/.exec(message)![1]!) as string[];
+      const frame = await (await scan(pattern, { columns })).collectAsync();
+      assert.deepEqual(frame.toRows(), [{ a: 1n }, { a: 5n }, { a: 1n }, { a: 1n }]);
+      await assert.rejects(scan(pattern, { columns: ["c"] }), /No column is the same in all the files\. Read each file with readParquet\(\)/);
+    }
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });

@@ -5,6 +5,7 @@ import { makeTest } from "../../../test/harness.ts";
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { random, Tensor } from "@johnhenry/math-plus-tensor-core";
 import { constant, io, nn, Variable, variable } from "../src/index.ts";
+import { loadSafetensors, saveSafetensors, stateDictFromSafetensors } from "../src/safetensors.ts";
 
 test("namedParameters(): dotted-path names for a nested module", () => {
   class Net extends nn.Module {
@@ -227,4 +228,14 @@ test("MPCK round-trips f16 parameters bit-exactly", () => {
   const back = io.loadCheckpoint(io.writeCheckpoint(m.stateDict()));
   assert.equal(back.weight?.dtype, "f16");
   assert.deepEqual([...(back.weight as Tensor).data], [...m.weight.value.data]);
+});
+
+test("a checkpoint and a safetensors file keep tensors called \"__proto__\", \"constructor\" and \"toString\" (issue #240)", async () => {
+  const names = ["__proto__", "constructor", "toString", "weight"];
+  const dict = Object.fromEntries(names.map((name, i) => [name, Tensor.from([i])]));
+  const bytes = saveSafetensors(dict);
+  for (const read of [io.loadCheckpoint(io.writeCheckpoint(dict)), stateDictFromSafetensors(bytes), await loadSafetensors(bytes)]) {
+    assert.deepEqual(Object.keys(read).sort(), [...names].sort());
+    names.forEach((name, i) => assert.deepEqual(Object.getOwnPropertyDescriptor(read, name)!.value.toArray(), [i]));
+  }
 });

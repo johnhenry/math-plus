@@ -1,5 +1,11 @@
 # @johnhenry/math-plus-tensor-core
 
+## 0.2.2
+
+### Patch Changes
+
+- 30a8962: `Tensor.from` now throws a `TypeError` for nested arrays instead of returning a tensor filled with `NaN`. Pass a flat array and `.reshape()` it.
+
 ## 0.2.1
 
 ### Patch Changes

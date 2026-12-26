@@ -6,7 +6,8 @@
  * for exactly this gap).
  *
  * Two stages: `tokenizeCsv` (RFC-4180 tokenizing -- quoted fields, doubled-
- * quote escapes, commas/newlines inside quotes, CRLF or LF line endings;
+ * quote escapes, commas/newlines inside quotes, CRLF or LF line endings)
+ * and `readRecords` (which row holds the names, or the caller's own names;
  * ragged rows rejected with a clear error rather than silently padded,
  * since for a data-import flow a column-count mismatch almost always means
  * a quoting bug in the source) produces a plain header + string-rows shape,
@@ -15,15 +16,19 @@
  * type inference -- same sharp-edge-#4 rule every other column-construction
  * path in this package follows).
  */
-import { Bool, Float64, Int64, Utf8 } from "apache-arrow";
-import { buildVector } from "./vector-build.ts";
+import { Bool, Float64, Int64, type Table, Utf8, type Vector } from "apache-arrow";
+import { firstRepeated, refuseRepeatedNames } from "./plan-names.ts";
+import { buildVector, tableOf } from "./vector-build.ts";
 
-interface TokenizedCsv {
-  header: string[];
-  rows: string[][];
+export interface FromCsvOptions {
+  /** The column names, one for every column of the file. They replace the ones in the header row, which is still skipped. */
+  readonly header?: readonly string[];
+  /** Pass false when the first row holds data and not names. `header` must then give the names. Default: true. */
+  readonly hasHeader?: boolean;
 }
 
-function tokenizeCsv(text: string): TokenizedCsv {
+/** The records of `text`, without the empty lines. */
+function tokenizeCsv(text: string): string[][] {
   const records: string[][] = [];
   let field = "";
   let record: string[] = [];
@@ -90,16 +95,59 @@ function tokenizeCsv(text: string): TokenizedCsv {
 
   // A trailing newline leaves no phantom empty record (handled above), but a
   // genuinely empty line mid-file parses as a single empty field -- drop those.
-  const nonEmpty = records.filter((r) => !(r.length === 1 && r[0] === ""));
-  if (nonEmpty.length < 1) throw new Error("Need at least a header row.");
-  const header = nonEmpty[0]!;
-  const rows = nonEmpty.slice(1);
+  return records.filter((r) => !(r.length === 1 && r[0] === ""));
+}
+
+/** Column names that are all different, as near to those of the file as possible, for the error that asks for them. */
+function distinctNames(names: readonly string[]): string[] {
+  const taken = new Set(names);
+  const used = new Set<string>();
+  return names.map((name, i) => {
+    let out = name.trim() === "" ? `column_${i + 1}` : name;
+    if (out !== name || used.has(name)) {
+      const base = out;
+      for (let n = 2; taken.has(out) || used.has(out); n++) out = `${base}_${n}`;
+    }
+    used.add(out);
+    return out;
+  });
+}
+
+/** Names and rows of a CSV file. Every row has as many cells as there are names, and no name occurs twice. */
+function readRecords(text: string, options: FromCsvOptions): { names: readonly string[]; rows: string[][] } {
+  const { header, hasHeader = true } = options;
+  if (header !== undefined && !Array.isArray(header)) {
+    throw new TypeError('Frame.fromCSV: `header` must be an array of column names, such as ["a", "b"]. For a file without a header row, also pass hasHeader: false.');
+  }
+  const records = tokenizeCsv(text);
+  if (hasHeader && records.length < 1) throw new Error("Need at least a header row.");
+  const width = records[0]?.length ?? header?.length ?? 0;
+  if (!hasHeader && !header) {
+    const names = Array.from({ length: width }, (_, i) => `column_${i + 1}`);
+    throw new Error(`Frame.fromCSV: hasHeader: false needs the column names too: Frame.fromCSV(text, { hasHeader: false, header: ${JSON.stringify(names)} }).`);
+  }
+  const names = header ?? records[0]!;
+  const rows = hasHeader ? records.slice(1) : records;
+  if (names.length !== width) {
+    throw new Error(`Frame.fromCSV: \`header\` has ${names.length} names, but the ${hasHeader ? "header" : "first"} row of the file has ${width} fields. Name every column, and drop() the ones you do not need afterwards.`);
+  }
   for (const [rowIndex, row] of rows.entries()) {
-    if (row.length !== header.length) {
-      throw new Error(`Row ${rowIndex + 1} has ${row.length} fields, but the header has ${header.length}.`);
+    if (row.length !== width) {
+      throw new Error(`Row ${rowIndex + 1} has ${row.length} fields, but the ${hasHeader ? "header" : "first row"} has ${width}.`);
     }
   }
-  return { header, rows };
+  if (header) refuseRepeatedNames("Frame.fromCSV", header, "Give every name in `header` once.");
+  const repeated = firstRepeated(names);
+  if (repeated !== undefined) {
+    const distinct = distinctNames(names);
+    const empty = distinct.filter((_, i) => names[i]!.trim() === "" && rows.every((row) => row[i]!.trim() === ""));
+    const drop = empty.length > 0 ? `.drop(${empty.map((name) => JSON.stringify(name)).join(", ")})` : "";
+    throw new Error(
+      `Frame.fromCSV: more than one column is called "${repeated}". Pass names to use in place of the header row: ` +
+        `Frame.fromCSV(text, { header: ${JSON.stringify(distinct)} })${drop}`,
+    );
+  }
+  return { names, rows };
 }
 
 type InferredDType = "bool" | "int64" | "float64" | "utf8";
@@ -168,15 +216,15 @@ function arrowTypeForInferred(dtype: InferredDType) {
   }
 }
 
-/** `{name -> Vector}` columns for a `new Table(cols)` call, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
-export function parseCsvToColumns(text: string): Record<string, ReturnType<typeof buildVector>> {
-  const { header, rows } = tokenizeCsv(text);
-  const cols: Record<string, ReturnType<typeof buildVector>> = {};
-  header.forEach((name, columnIndex) => {
+/** The table of a CSV text, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
+export function parseCsvToTable(text: string, options: FromCsvOptions = {}): Table {
+  const { names, rows } = readRecords(text, options);
+  const cols = new Map<string, Vector>();
+  names.forEach((name, columnIndex) => {
     const cells = rows.map((row) => row[columnIndex] ?? "");
     const dtype = inferColumnDType(cells);
     const values = cells.map((cell) => cellToTypedValue(cell, dtype));
-    cols[name] = buildVector(values, arrowTypeForInferred(dtype));
+    cols.set(name, buildVector(values, arrowTypeForInferred(dtype)));
   });
-  return cols;
+  return tableOf(cols, rows.length);
 }

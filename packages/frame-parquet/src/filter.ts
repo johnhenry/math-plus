@@ -1,10 +1,13 @@
-/** The `filter` option, made to treat null as SQL, pyarrow and the Frame's own `filter` do. */
+/**
+ * The `filter` option, made to treat null as SQL, pyarrow and the Frame's own `filter` do, but for a negation:
+ * `$not` and `$nor` around a comparison return every row that it does not match, and so the nulls too.
+ */
 import type { ParquetQueryFilter } from "hyparquet";
 
 const ORDER = ["$gt", "$gte", "$lt", "$lte"];
 
 /**
- * `filter` for hyparquet, with nulls as every other tool has them:
+ * `filter` for hyparquet, with nulls as other tools have them, but for `$not` and `$nor` (see above):
  *
  * - No order comparison matches null. hyparquet compares with JavaScript's operators, for which null counts as 0:
  *   `{ $gte: 0 }` would return the rows without a value (issue #216).
@@ -19,6 +22,13 @@ export function withoutNullMatches(filter: ParquetQueryFilter): ParquetQueryFilt
         ? [{ [key]: value.map(withoutNullMatches) } as unknown as ParquetQueryFilter]
         : conditionsOn(key, value),
     ),
+  );
+}
+
+/** The columns and struct fields that `filter` names, each as its parts: "s.a" is ["s", "a"]. */
+export function pathsOf(filter: ParquetQueryFilter): string[][] {
+  return Object.entries(filter).flatMap(([key, value]) =>
+    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(pathsOf) : [key.split(".")],
   );
 }
 

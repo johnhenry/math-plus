@@ -8,6 +8,7 @@
  * boundary / column-pruning design.
  */
 export { Frame, GroupBy, desc } from "./frame.ts";
+export type { FromCsvOptions } from "./csv-read.ts";
 export type { FieldDescriptor, FillNullValue, JoinHow, JoinOptions, SortKey, Wanted } from "./frame.ts";
 export { Series } from "./series.ts";
 export {

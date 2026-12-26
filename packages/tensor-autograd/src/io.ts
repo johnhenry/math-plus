@@ -94,7 +94,7 @@ export function loadCheckpoint(bytes: Uint8Array): Record<string, Tensor> {
   }
   const count = view.getUint32(5, true);
 
-  const out: Record<string, Tensor> = {};
+  const entries = new Map<string, Tensor>(); // a parameter may be called "constructor" or "__proto__"
   let offset = HEADER_LEN;
   for (let i = 0; i < count; i++) {
     if (offset + 8 > bytes.length) throw new Error(`loadCheckpoint: truncated checkpoint (entry ${i}'s length prefix)`);
@@ -108,13 +108,14 @@ export function loadCheckpoint(bytes: Uint8Array): Record<string, Tensor> {
     offset += nameLen;
     const npyBytes = bytes.subarray(offset, offset + npyLen);
     offset += npyLen;
-    if (name in out) throw new Error(`loadCheckpoint: duplicate parameter name "${name}" in checkpoint`);
+    if (entries.has(name)) throw new Error(`loadCheckpoint: duplicate parameter name "${name}" in checkpoint`);
     // Every entry was written by Tensor#toNpy, which emits the untyped '<V2'
     // descr only for bf16 (the ml_dtypes convention), so reading it as bf16
     // here is not a guess -- without it a bf16 checkpoint would save but
     // never load.
-    out[name] = Tensor.fromNpy(npyBytes, { voidAs: "bf16" });
+    entries.set(name, Tensor.fromNpy(npyBytes, { voidAs: "bf16" }));
   }
+  const out: Record<string, Tensor> = Object.fromEntries(entries);
   if (version === 1) Object.defineProperty(out, LEGACY_LINEAR_LAYOUT, { value: true, enumerable: false });
   return out;
 }

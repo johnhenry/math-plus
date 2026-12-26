@@ -106,9 +106,7 @@ export abstract class Module {
 
   /** Every named parameter's current (detached) value — a plain, serializable snapshot. See {@link loadStateDict} for the inverse. */
   stateDict(): Record<string, Tensor> {
-    const out: Record<string, Tensor> = {};
-    for (const [name, p] of Object.entries(this.namedParameters())) out[name] = p.value;
-    return out;
+    return Object.fromEntries(Object.entries(this.namedParameters()).map(([name, p]) => [name, p.value]));
   }
 
   /**
