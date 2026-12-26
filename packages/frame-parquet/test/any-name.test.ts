@@ -88,8 +88,8 @@ test("a filter on a column that the file does not have names it as written, and 
         }
         // the struct field "__proto__" holds 5 and 6; there is no field "proto"
         assert.equal((await read(has, shape(object([["s.__proto__", { $gt: 5 }]])))).length, 1);
-        assert.equal((await read(has, shape(object([["s.proto", { $gt: 5 }]])))).length, 0);
-        assert.equal((await read(has, shape({ $or: [object([["s.proto", { $gt: 0 }]]), object([["__proto__", { $eq: 10n }]])] }))).length, 1);
+        await assert.rejects(read(has, shape(object([["s.proto", { $gt: 5 }]]))), /"s" has no field "proto" \(available: /);
+        assert.equal((await read(has, shape({ $or: [object([["s.__proto__", { $gt: 99 }]]), object([["__proto__", { $eq: 10n }]])] }))).length, 1);
       }
     }
   } finally {

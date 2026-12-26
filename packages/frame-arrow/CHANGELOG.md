@@ -1,5 +1,12 @@
 # @johnhenry/math-plus-frame-arrow
 
+## 0.1.1
+
+### Patch Changes
+
+- 4773c10: A dictionary column with int64 or uint64 indices, as pyarrow can write, can be read. `toRows()`, `getSeries()` and most steps threw "Cannot mix BigInt and other types". `Frame.fromArrow`, `Frame.fromIPC` and a lazy source now turn such indices into int32, so `toArrow()` and `toIPC()` give int32 indices too. An index outside the dictionary throws an error that names the column. Other tables are not changed or copied.
+- 5cd5d91: A column or struct field whose name is empty keeps it through `toIPC()` and `Frame.fromIPC()`. It came back as `null`, so `getSeries("")` failed. Such a column is common in CSV files with an index. A file that an earlier version wrote still reads as `null`, because it does not have the name.
+
 ## 0.1.0
 
 ### Minor Changes

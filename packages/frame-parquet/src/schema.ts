@@ -202,7 +202,7 @@ export function mapLeafElement(element: SchemaElement): ParquetColumnType {
  * `isListLike`, which this package deliberately does not import since it
  * lives under hyparquet's `src/` rather than its public `index.js` surface).
  */
-function isListGroup(child: SchemaTree): boolean {
+export function isListGroup(child: SchemaTree): boolean {
   return child.element.converted_type === "LIST" || child.element.logical_type?.type === "LIST";
 }
 
@@ -210,7 +210,7 @@ function isListGroup(child: SchemaTree): boolean {
  * but the outer group (what this function is called with) always carries
  * `converted_type: 'MAP'` and/or `logical_type: { type: 'MAP' }` — checking
  * both covers writers that only emit one. */
-function isMapGroup(child: SchemaTree): boolean {
+export function isMapGroup(child: SchemaTree): boolean {
   return child.element.converted_type === "MAP" || child.element.logical_type?.type === "MAP";
 }
 
@@ -269,6 +269,15 @@ function mapGroupElement(node: SchemaTree, column = node.element.name, depth = 0
   return { dtype: "list", nestedArrowType: new List(mapInnerField("item", middle.children[0] as SchemaTree, column, depth)) };
 }
 
+/** Map a column that is REPEATED itself, without a LIST group around it. The Parquet format has it as a required list of
+ * required elements, and hyparquet returns arrays (issue #271). */
+function mapRepeated(node: SchemaTree): ParquetColumnType {
+  const { name } = node.element;
+  if (isListGroup(node) || isMapGroup(node)) throw new UnsupportedParquetTypeError(name, "a LIST or MAP group that is repeated itself");
+  const item = node.children.length > 0 ? mapGroupElement(node, name, 1) : mapLeafElement(node.element);
+  return { dtype: "list", nestedArrowType: new List(new Field("item", arrowTypeFor(item), false)) };
+}
+
 export interface ParquetColumnSchema extends ParquetColumnType {
   readonly name: string;
   readonly nullable: boolean;
@@ -294,13 +303,15 @@ export function topLevelColumnNames(tree: SchemaTree): string[] {
  * away is never read, never type-checked, and never throws") at the
  * schema-mapping step, before any row is even read. LIST (standard 3-level
  * convention), STRUCT and MAP groups map to frame-arrow's `list<T>`/
- * `struct<...>`/`map<...>` — see this module's doc comment.
+ * `struct<...>`/`map<...>` — see this module's doc comment. A column that is
+ * REPEATED without such a group is a `list` too.
  */
 export function mapNamedColumns(tree: SchemaTree, names: readonly string[]): ParquetColumnSchema[] {
   return [...new Set(names)].map((name) => {
     const [child, second] = tree.children.filter((c) => c.element.name === name);
     if (!child) throw new Error(`no such column "${name}"`);
     if (second) throw new Error(`the Parquet file has more than one column called "${name}", and a Frame can hold only one; leave it out with \`columns\``);
+    if (child.element.repetition_type === "REPEATED") return { name, nullable: false, ...mapRepeated(child) };
     const nullable = child.element.repetition_type !== "REQUIRED";
     return { name, nullable, ...(child.children.length > 0 ? mapGroupElement(child) : mapLeafElement(child.element)) };
   });

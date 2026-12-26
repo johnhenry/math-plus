@@ -360,7 +360,7 @@ export async function writeParquetBuffer(frame: Frame, options: WriteParquetOpti
   const target = new ByteWriter();
   const writer = new ParquetWriter({
     writer: target,
-    createdBy: `math-plus-frame-parquet version ${pkg.version}`, // not "hyparquet": see withoutCutText in cut-text.ts
+    createdBy: `math-plus-frame-parquet version ${pkg.version}`, // not "hyparquet": see withoutWrongBounds in bounds.ts
     schema: schema ?? schemaFromColumnData({ columnData }),
     codec: HYPARQUET_CODEC[codec],
     compressors,

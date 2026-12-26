@@ -64,6 +64,9 @@ of entry points by design (deviation from issue #20's sketch, documented).
   column.
 - **Two columns with one name:** a file that has them throws, unless `columns`
   leaves that name out. Such a file cannot be read with a `filter`.
+- **Names in a `filter`:** `s.x` is the field `x` of the struct `s`, or a column
+  whose own name is `s.x`. A name that the file does not have throws, and so does
+  one that can mean both.
 - **No file-level skipping:** neither scan does Hive-partition or
   whole-file pruning; every matched file is read on collect.
 - **Sync accessors on a lazy frame throw** — use `collectAsync()`.
@@ -95,6 +98,9 @@ of entry points by design (deviation from issue #20's sketch, documented).
   own `filter`, which compares exactly. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
+- **Conditions in a `filter`:** `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
+  `$in`, `$nin` and `$not`, or a plain value, which means `$eq`. Any other
+  operator throws, and so do `{}`, a `Date` and bytes as a condition.
 - **Nulls in a `filter`:** `$gt`, `$gte`, `$lt` and `$lte` never match a null.
   `$not` and `$nor` around them do: `{ a: { $not: { $gte: 0 } } }` also returns
   the rows where `a` is null, unlike SQL, pyarrow and the Frame's own `filter`.

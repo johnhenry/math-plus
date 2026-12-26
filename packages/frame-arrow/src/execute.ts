@@ -26,10 +26,12 @@ import { describeField } from "./dtype.ts";
 import { AggExpr, ColumnExpr } from "./expr.ts";
 import { aggregateInput, evalRowwise, reduceGroup } from "./eval-expr.ts";
 import { concatSchema } from "./concat-schema.ts";
+import { withReadableIndices } from "./ipc-dictionaries.ts";
 import { keyText, rightKeyAsLeft } from "./join-key.ts";
 import { planArrowSchema, planColumnNames, type PlanNode, type Wanted } from "./plan.ts";
 import { checkedNames, renamed } from "./plan-names.ts";
 import { fieldFor, inferExprType } from "./schema-infer.ts";
+import { hasMarks } from "./text-marks.ts";
 import { buildVector, gatherRows, tableOf } from "./vector-build.ts";
 
 export type { Wanted } from "./plan.ts";
@@ -197,7 +199,8 @@ export function execute(node: PlanNode, wanted: Wanted): Table {
         const v = input.getChild(k.column);
         if (!v) throw new Error(`sortBy: no such column "${k.column}"`);
         const arr: unknown[] = new Array(v.length);
-        for (let i = 0; i < v.length; i++) arr[i] = keyValueAt(v, i);
+        const marks = hasMarks(v);
+        for (let i = 0; i < v.length; i++) arr[i] = keyValueAt(v, i, marks);
         return { values: arr, descending: !!k.descending };
       });
       const indices = Array.from({ length: input.numRows }, (_, i) => i);
@@ -499,7 +502,7 @@ async function resolveLazySources(node: PlanNode, wanted: Wanted): Promise<PlanN
       return node; // nothing lazy here, structurally unchanged
 
     case "lazySource": {
-      const table = await node.read(wanted);
+      const table = withReadableIndices(await node.read(wanted));
       if (wanted === "all") return { kind: "source", table };
       // A plan step above may still name a pruned column, in a computed column that nothing uses, and the planned schema
       // needs its type.
