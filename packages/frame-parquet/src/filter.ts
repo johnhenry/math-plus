@@ -38,9 +38,15 @@ export function pathsOf(filter: ParquetQueryFilter, tree: SchemaTree): Map<strin
   return new Map(keys(filter).map((key) => [key, pathOf(key, tree)]));
 }
 
-/** hyparquet compares a decimal rounded, and a map as an object that has lost the types and repeats of its keys. */
-export const refusal = (column: string): Error =>
-  new Error(`readParquet: \`filter\` cannot be used on column "${column}", which holds a map or a decimal; read it and filter the rows instead`);
+/**
+ * hyparquet compares a decimal rounded, and a map as an object that has lost the types and repeats of its keys.
+ * The Frame's own `filter` can replace it for a decimal column only, not for a map or for a value inside another.
+ */
+export const refusal = (column: string, holds: "map" | "decimal", inside = holds === "map"): Error =>
+  new Error(
+    `readParquet: \`filter\` cannot be used on "${column}", which holds a ${holds}; ` +
+      `read the column and ${inside ? "filter the result of `toRows()`" : "use the Frame's own `filter`"} instead`,
+  );
 
 function pathOf(key: string, tree: SchemaTree): string[] {
   const found = readings(key.split("."), tree);
@@ -50,7 +56,7 @@ function pathOf(key: string, tree: SchemaTree): string[] {
   }
   if (found[0]) return found[0];
   const { node, path, rest } = lastFound(tree, key.split("."));
-  if (isMapGroup(node)) throw refusal(path[0] as string);
+  if (isMapGroup(node)) throw refusal(path[0] as string, "map");
   const names = node.children.map((c) => c.element.name).join(", ");
   if (node === tree) throw new Error(`readParquet: \`filter\`: no such column "${rest[0]}" (available: ${names})`);
   const isStruct = node.children.length > 0 && !isListGroup(node) && !isRepeated(node);

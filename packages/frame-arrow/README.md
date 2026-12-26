@@ -84,6 +84,10 @@ A struct with two fields of one name is refused, because a cell is an object.
 cannot be null or nested, and as join or group keys two maps are equal when
 they hold the same pairs in the same order.
 
+A comparison on a `list`, `struct` or `map` column (`col("m").eq(...)`) throws.
+Filter the rows instead:
+`frame.toRows().filter((row) => row.m?.some(([key]) => key === "a"))`.
+
 A value inside a `list`, `struct` or `map` cell reads the same way; `toCSV()` writes
 such a cell as JSON, with every `bigint` as a string.
 

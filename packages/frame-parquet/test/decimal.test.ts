@@ -92,15 +92,16 @@ test("filter: refused on a decimal column, read or not, and usable on the other 
   await withDir(async (dir) => {
     const path = join(dir, "f.parquet");
     await writeParquet(sample().withColumns({ i: lit(1) }), path);
-    await assert.rejects(readParquet(path, { filter: { price: { $gt: 1 } } }), /`filter` cannot be used on column "price", which holds a map or a decimal/);
+    await assert.rejects(readParquet(path, { filter: { price: { $gt: 1 } } }), /`filter` cannot be used on "price", which holds a decimal; read the column and use the Frame's own `filter` instead/);
     assert.equal((await readParquet(path, { filter: { i: { $eq: 1 } } })).length, 4);
     // hyparquet compares a decimal as a rounded number: -0.0026 did not equal the -0.0026 in the file
     for (const filter of [{ price: { $gt: 1 } }, { price: { $eq: -0.0026 } }, { $or: [{ i: 1 }, { $nor: [{ price: 1 }] }] }] as never[]) {
-      await assert.rejects(readParquet(path, { columns: ["i"], filter }), /`filter` cannot be used on "price", which holds a decimal/);
+      await assert.rejects(readParquet(path, { columns: ["i"], filter }), /`filter` cannot be used on "price", which holds a decimal; .*use the Frame's own `filter`/);
     }
     const [s, x] = [new Field("x", dec(10, 2), true), new Field("i", new Int32(), true)];
     await writeParquet(Frame.fromArrow(new Table({ id: buildVector([1, 2], new Int32()), s: buildVector([{ x: 110n, i: 1 }, { x: null, i: 2 }], new Struct([s, x])) })), path);
-    await assert.rejects(readParquet(path, { columns: ["id"], filter: { "s.x": { $eq: 1.1 } } }), /`filter` cannot be used on "s.x", which holds a decimal/);
+    await assert.rejects(readParquet(path, { columns: ["id"], filter: { "s.x": { $eq: 1.1 } } }), /`filter` cannot be used on "s.x", which holds a decimal; .*filter the result of `toRows\(\)`/);
+    await assert.rejects(readParquet(path, { filter: { "s.x": { $eq: 1.1 } } }), /`filter` cannot be used on "s", which holds a decimal; .*filter the result of `toRows\(\)`/);
     assert.deepEqual(cells(await readParquet(path, { columns: ["id"], filter: { "s.i": { $eq: 2 } } })), { id: [2] });
   });
 });

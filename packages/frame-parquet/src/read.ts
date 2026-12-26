@@ -217,13 +217,19 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   // is never even inspected, same pruning philosophy as frame-arrow itself.
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
-  const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
+  const annotated = new Map(columnSchemas.map((c) => [c.name, arrowTypeFor(c)] as const).filter(([, type]) => holdsAnnotated(type)));
   const paths = [...filterPaths.values()];
   const refused = paths.find((path) => annotated.has(path[0] as string) || compares(isMapGroup, tree, path));
-  if (refused) throw refusal(refused[0] as string);
+  if (refused) {
+    const [name] = refused as [string];
+    const type = annotated.get(name);
+    if (type === undefined || compares(isMapGroup, tree, [name])) throw refusal(name, "map");
+    throw refusal(name, "decimal", !DataType.isDecimal(type));
+  }
   const rounded = paths.find((path) => compares((n) => isDecimal(n.element), tree, path));
   if (rounded) {
-    throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
+    const column = tree.children.find((c) => c.element.name === rounded[0]) as SchemaTree;
+    throw refusal(rounded.join("."), "decimal", column.children.length > 0 || column.element.repetition_type === "REPEATED");
   }
 
   const filter = options.filter && withoutNullMatches(withStoredDates(options.filter, filterPaths, tree));

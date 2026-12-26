@@ -25,8 +25,8 @@
  *
  * List/struct columns are NOT specially flattened here (unlike access.ts) —
  * they're only ever meaningful as passthrough columns (`select`), which
- * never routes through this module. Comparing/computing on a list/struct
- * column through an Expr is not a supported v1 operation.
+ * never routes through this module. Comparing or computing on a list, struct
+ * or map column through an Expr throws.
  */
 import { DataType, type Table, type Vector } from "apache-arrow";
 // The canonical double-precision erf (issue #122) — the same function
@@ -53,6 +53,7 @@ import {
 } from "./expr.ts";
 import { exprValueAt } from "./access.ts";
 import { compareDecimal, DecimalValue } from "./decimal.ts";
+import { isNestedType } from "./dtype.ts";
 import { inferExprType } from "./schema-infer.ts";
 import { hasMarks } from "./text-marks.ts";
 
@@ -135,6 +136,14 @@ function compareOp(op: CompareOp, a: unknown, b: unknown): boolean | null {
   }
 }
 
+/** JavaScript would compare a list, struct or map as an object or as its text, which matches nothing or the wrong rows. */
+function refuseNested(op: CompareOp, side: Expr, table: Table): void {
+  const type = inferExprType(side, table.schema);
+  if (!isNestedType(type)) return;
+  const kind = DataType.isMap(type) ? "map" : DataType.isStruct(type) ? "struct" : "list";
+  throw new Error(`comparison "${op}" does not work on column "${(side as ColumnExpr).name}", which holds a ${kind}; filter the result of toRows() instead`);
+}
+
 function logicalOp(op: LogicalOp, a: boolean | null, b: boolean | null): boolean | null {
   if (op === "and") {
     if (a === false || b === false) return false;
@@ -195,6 +204,7 @@ export function evalRowwise(expr: Expr, table: Table): unknown[] {
   if (expr instanceof CompareExpr) {
     const l = evalRowwise(expr.left, table);
     const r = evalRowwise(expr.right, table);
+    for (const side of [expr.left, expr.right]) refuseNested(expr.op, side, table);
     return l.map((lv, i) => compareOp(expr.op, lv, r[i]));
   }
   if (expr instanceof LogicalExpr) {

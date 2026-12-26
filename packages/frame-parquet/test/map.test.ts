@@ -85,11 +85,11 @@ test("filter: refused on a map column, unchanged on the other columns", async ()
     await writeParquet(sample().withColumns({ i: lit(1) }), path);
     const filters: ParquetQueryFilter[] = [{ sm: { $ne: null } }, { $or: [{ i: { $eq: 2 } }, { $and: [{ "st.n": { $eq: 1 } }] }] }];
     for (const filter of filters) {
-      await assert.rejects(readParquet(path, { filter }), /`filter` cannot be used on column "(sm|st)", which holds a map/);
+      await assert.rejects(readParquet(path, { filter }), /`filter` cannot be used on "(sm|st)", which holds a map; read the column and filter the result of `toRows\(\)` instead/);
     }
     assert.equal((await readParquet(path, { filter: { i: { $eq: 1 } } })).length, 4);
     // the same for a map that is only filtered on (issue #261)
-    await assert.rejects(readParquet(path, { columns: ["i", "im"], filter: { sm: { $eq: { "": 0 } } } }), /`filter` cannot be used on column "sm", which holds a map/);
+    await assert.rejects(readParquet(path, { columns: ["i", "im"], filter: { sm: { $eq: { "": 0 } } } }), /`filter` cannot be used on "sm", which holds a map/);
   });
 });
 
