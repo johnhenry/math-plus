@@ -34,8 +34,25 @@
  * detects via `WebAssembly.validate()` and loads the SIMD module only when
  * it'll actually instantiate.
  */
-import { readFile } from "node:fs/promises";
 import { hasSink, metric } from "@johnhenry/math-plus-telemetry";
+
+/**
+ * Reads a `.wasm` file next to this module: with `fetch` when the module came over http(s) (Deno
+ * with `jsr:`, a browser), from disk otherwise. `node:fs` is imported only then, because a browser
+ * has none (issue #301).
+ */
+async function readKernelFile(url: URL): Promise<Uint8Array> {
+  if (url.protocol === "https:" || url.protocol === "http:") {
+    const response = await fetch(url);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`could not load ${url.href}: HTTP ${response.status}`);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  const { readFile } = await import("node:fs/promises");
+  return readFile(url);
+}
 
 interface KernelExports {
   memory: WebAssembly.Memory;
@@ -382,7 +399,7 @@ export class Kernels {
   static async load(wasmBytes?: Uint8Array, simdWasmBytes?: Uint8Array): Promise<Kernels> {
     const bytes =
       wasmBytes ??
-      (await readFile(new URL("../wasm/tensor_wasm_kernels.wasm", import.meta.url)));
+      (await readKernelFile(new URL("../wasm/tensor_wasm_kernels.wasm", import.meta.url)));
     const { instance } = await WebAssembly.instantiate(bytes as BufferSource, {});
     const rawExports = instance.exports as unknown as KernelExports;
     const rawAlloc = rawExports.alloc.bind(rawExports);
@@ -431,7 +448,7 @@ export class Kernels {
     try {
       const simdBytes =
         simdWasmBytes ??
-        (await readFile(new URL("../wasm/tensor_wasm_kernels_simd128.wasm", import.meta.url)));
+        (await readKernelFile(new URL("../wasm/tensor_wasm_kernels_simd128.wasm", import.meta.url)));
       if (WebAssembly.validate(simdBytes as BufferSource)) {
         // Imports the SCALAR module's own memory (see lib.rs's simd module
         // doc comment for why --import-memory is required at build time) --

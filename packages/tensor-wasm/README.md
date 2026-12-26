@@ -100,6 +100,10 @@ const kernels = native ?? await Kernels.load(); // WASM stays the zero-install d
   to scalar.
 - Missing scalar `.wasm` artifact → `Kernels.load()` throws `ENOENT` (the
   SIMD artifact degrades gracefully instead).
+- **Where the `.wasm` files come from:** from disk, next to the module. When the module itself came
+  over http(s) (Deno with `jsr:`, a browser), `Kernels.load()` fetches them from there. Deno asks
+  for the net permission then, e.g. `--allow-net=jsr.io`. If your bundler moves the module, pass
+  the bytes: `Kernels.load(wasmBytes, simdWasmBytes)`.
 - The SIMD **benchmark** is deliberately not in `npm test`: on GitHub's
   mixed runner fleet the same commit measured 1.12x on one machine and
   1.01x-with-zero-variance on another; any threshold low enough for the
