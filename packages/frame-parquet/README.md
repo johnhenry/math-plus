@@ -64,6 +64,9 @@ of entry points by design (deviation from issue #20's sketch, documented).
   column.
 - **Two columns with one name:** a file that has them throws, unless `columns`
   leaves that name out. Such a file cannot be read with a `filter`.
+- **Names in a `filter`:** `s.x` is the field `x` of the struct `s`, or a column
+  whose own name is `s.x`. A name that the file does not have throws, and so does
+  one that can mean both.
 - **No file-level skipping:** neither scan does Hive-partition or
   whole-file pruning; every matched file is read on collect.
 - **Sync accessors on a lazy frame throw** — use `collectAsync()`.
