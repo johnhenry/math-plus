@@ -113,10 +113,10 @@ jobs:
       - name: Sync jsr.json versions from package.json
         run: node scripts/sync-jsr-configs.mjs
 
-      # Each package publishes independently; `npx jsr publish` no-ops (nonzero exit)
-      # if that exact version is already on JSR, which is expected on every run where
-      # only SOME packages bumped — continue-on-error keeps one already-published
-      # package from blocking the rest. This whole job is a no-op until the @johnhenry
+      # Each package publishes independently; `npx jsr publish` skips a version that
+      # is already on JSR and succeeds, which is expected on every run where only
+      # SOME packages bumped. continue-on-error keeps the run green when JSR fails;
+      # npm publishing is a job of its own. This whole job is a no-op until the @johnhenry
       # scope on jsr.io has this repo configured as a trusted publisher for each
       # package name (one-time manual setup, see docs/RELEASING.md).
       - name: Publish every package to JSR
@@ -133,15 +133,41 @@ jobs:
           # ordered -- tensor-autograd sorts before tensor-core; found on
           # the first real publish run, 2026-08-14). Three passes covers the
           # family's dependency depth with room to spare.
+          # What still fails in the last pass is named in the job's summary: the run
+          # is green because of continue-on-error, so nobody would see it otherwise.
+          set -o pipefail
+          # With changesets waiting, the source is newer than the versions in
+          # package.json. A version that JSR still misses would get that source
+          # for good, so wait for the push that merges the "Version Packages" PR.
+          if [ -n "$(find .changeset -name '*.md' ! -name README.md)" ]; then
+            echo "JSR: nothing published, because changesets are waiting. The merge of the version PR publishes." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          logs=$(mktemp -d)
           for pass in 1 2 3; do
             echo "== JSR publish pass $pass =="
-            failures=0
+            failed=()
             for f in packages/*/jsr.json adapters/*/jsr.json scalars/*/jsr.json; do
               dir=$(dirname "$f")
               echo "::group::jsr publish — $dir (pass $pass)"
-              (cd "$dir" && npx --yes jsr publish --allow-slow-types --allow-dirty) || failures=$((failures+1))
+              (cd "$dir" && npx --yes jsr publish --allow-slow-types --allow-dirty) 2>&1 | tee "$logs/${dir//\//-}" || failed+=("$dir")
               echo "::endgroup::"
             done
-            if [ "$failures" -eq 0 ]; then break; fi
-            echo "::warning title=JSR pass $pass::$failures package(s) not published this pass (already-published versions also count here on re-runs)"
+            if [ "${#failed[@]}" -eq 0 ]; then break; fi
           done
+          if [ "${#failed[@]}" -eq 0 ]; then
+            echo "JSR: every package is published at its current version." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error title=Not published to JSR::${failed[*]}"
+          {
+            echo "### Not published to JSR: ${#failed[@]} package(s)"
+            echo
+            echo "npm is not affected."
+            echo
+            for dir in "${failed[@]}"; do
+              error=$(sed 's/\x1b\[[0-9;]*m//g' "$logs/${dir//\//-}" | grep -m1 -i '^error' || true)
+              echo "- \`$dir\`: ${error:-see the log}"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

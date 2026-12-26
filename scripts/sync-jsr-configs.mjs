@@ -16,11 +16,9 @@
  * package.json are translated into `imports` here:
  *   - a `@johnhenry/math-plus-*` workspace sibling (this monorepo's own
  *     family) maps to `jsr:@johnhenry/math-plus-<suffix>@<version>`.
- *   - `@johnhenry/math` and `@johnhenry/iteration` are a DIFFERENT
- *     monorepo's packages, but are also published to JSR under the same
- *     `@johnhenry` scope, so they map to `jsr:@johnhenry/math@<version>` /
- *     `jsr:@johnhenry/iteration@<version>` rather than `npm:`.
- *   - anything else maps to `npm:<name>@<version>`.
+ *   - anything else maps to `npm:<name>@<version>`. That includes
+ *     `@johnhenry/math` and `@johnhenry/iteration`: their repository stopped
+ *     publishing to JSR (johnhenry/math#177), so new versions are on npm only.
  * Deno/JSR accept ONE comparator per `jsr:`/`npm:` specifier (`^1.2.3`,
  * `~1.2`, `1.2.3`, `1.x`, `*`). npm unions such as the peer range
  * `^0.0.0 || ^0.1.0` are rejected ("Invalid package specifier ...
@@ -84,11 +82,6 @@ function readJson(path) {
 // This monorepo's own workspace family — mapped to jsr:@johnhenry/math-plus-<suffix>.
 const INTERNAL_SCOPE_PREFIX = "@johnhenry/math-plus-";
 
-// Other repos in the @johnhenry family that are ALSO published to JSR
-// (not workspace siblings of this repo, but still jsr: specifiers rather
-// than npm: ones).
-const EXTERNAL_JSR_PACKAGES = new Set(["@johnhenry/math", "@johnhenry/iteration"]);
-
 /** A version requirement Deno/JSR accept inside a `jsr:`/`npm:` specifier: one ^/~/exact/partial comparator, or `*`. */
 export const SPECIFIER_RANGE = /^(?:\*|[\^~]?\d+(?:\.(?:\d+|x|\*)){0,2}(?:-[0-9A-Za-z.-]+)?)$/;
 
@@ -124,9 +117,9 @@ export function buildImports(pkg) {
   const imports = {};
   for (const [name, version] of Object.entries(deps)) {
     const range = jsrRange(version);
-    if (name.startsWith(INTERNAL_SCOPE_PREFIX) || EXTERNAL_JSR_PACKAGES.has(name)) {
-      // Workspace sibling or sibling-family package, also published to JSR
-      // under the same @johnhenry scope (always a caret range there).
+    if (name.startsWith(INTERNAL_SCOPE_PREFIX)) {
+      // Workspace sibling, also published to JSR under the same scope
+      // (always a caret range there).
       imports[name] = `jsr:${name}@^${range.replace(/^[\^~]/, "")}`;
     } else {
       imports[name] = `npm:${name}@${range}`;
@@ -156,6 +149,21 @@ function buildExports(pkg) {
   return out;
 }
 
+/**
+ * What goes to JSR: the source, the documents, and what package.json's `files`
+ * has besides `dist/` (such as mcp's `skills/`). frame-parquet and mcp read
+ * their version from package.json. Without this list JSR gets the
+ * whole folder, tests and fixtures included.
+ */
+export function buildPublish(pkg) {
+  const extra = (pkg.files ?? []).filter((dir) => dir !== "dist");
+  return {
+    include: ["src/**/*.ts", ...extra.map((dir) => `${dir}/**/*`), "README.md", "CHANGELOG.md", "package.json", "jsr.json"],
+    // JSR leaves out what .gitignore names; `!` takes a built folder back in.
+    ...(extra.includes("wasm") ? { exclude: ["!wasm"] } : {}),
+  };
+}
+
 export { PACKAGE_DIRS };
 
 // Importable (test/manifest-drift.test.ts uses jsrRange); writes only when run directly.
@@ -172,6 +180,7 @@ if (import.meta.url === `file://${process.argv[1]}`) for (const dir of PACKAGE_D
     license: pkg.license ?? "MIT",
     exports: buildExports(pkg),
     ...(Object.keys(imports).length > 0 ? { imports } : {}),
+    publish: buildPublish(pkg),
   };
 
   const jsrPath = join(ROOT, dir, "jsr.json");

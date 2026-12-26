@@ -1,10 +1,19 @@
 {
   "name": "@johnhenry/math-plus-adapter-onnx",
-  "version": "0.0.2",
+  "version": "0.0.4",
   "license": "MIT",
   "exports": "./src/index.ts",
   "imports": {
     "onnxruntime-web": "npm:onnxruntime-web@^1.27.0",
-    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.1.1"
+    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.1"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

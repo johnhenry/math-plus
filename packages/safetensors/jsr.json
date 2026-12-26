@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-safetensors",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
@@ -8,5 +8,14 @@
   },
   "imports": {
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

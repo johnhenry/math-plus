@@ -1,9 +1,18 @@
 {
   "name": "@johnhenry/math-plus-scalar-types",
-  "version": "0.0.2",
+  "version": "0.0.6",
   "license": "MIT",
   "exports": "./src/index.ts",
   "imports": {
-    "@johnhenry/math": "jsr:@johnhenry/math@^0.5.0"
+    "@johnhenry/math": "npm:@johnhenry/math@^0.6.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

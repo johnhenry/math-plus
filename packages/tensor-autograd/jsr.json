@@ -1,14 +1,23 @@
 {
   "name": "@johnhenry/math-plus-tensor-autograd",
-  "version": "0.1.1",
+  "version": "0.1.5",
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
     "./safetensors": "./src/safetensors.ts"
   },
   "imports": {
-    "@johnhenry/math-plus-telemetry": "jsr:@johnhenry/math-plus-telemetry@^0.0.2",
-    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.1.1",
+    "@johnhenry/math-plus-telemetry": "jsr:@johnhenry/math-plus-telemetry@^0.0.3",
+    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2",
     "@johnhenry/math-plus-safetensors": "jsr:@johnhenry/math-plus-safetensors@^0.1.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }
