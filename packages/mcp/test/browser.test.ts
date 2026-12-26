@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import * as browser from "../src/browser.ts";
 import * as index from "../src/index.ts";
@@ -16,8 +18,21 @@ async function bundle(): Promise<string> {
     export { Client } from "@modelcontextprotocol/client";
     export { InMemoryTransport } from "@modelcontextprotocol/server";`;
   const resolveDir = dirname(fileURLToPath(import.meta.url));
-  const result = await build({ stdin: { contents, resolveDir }, bundle: true, write: false, format: "esm", platform: "browser", logLevel: "silent" });
+  const define = { "import.meta.url": '"https://example.com/page.js"' }; // the test loads the bundle from a file
+  const result = await build({ stdin: { contents, resolveDir }, bundle: true, write: false, format: "esm", platform: "browser", define, logLevel: "silent" });
   return result.outputFiles[0]?.text as string;
+}
+
+type Page = typeof browser & Pick<typeof import("@modelcontextprotocol/client"), "Client"> & Pick<typeof import("@modelcontextprotocol/server"), "InMemoryTransport">;
+
+async function load(code: string): Promise<Page> {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-browser-"));
+  try {
+    writeFileSync(join(dir, "page.mjs"), code);
+    return (await import(pathToFileURL(join(dir, "page.mjs")).href)) as Page;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 test("the browser entry has the names of the main entry", () => {
@@ -27,9 +42,7 @@ test("the browser entry has the names of the main entry", () => {
 test("the package bundles for a browser, and the tools work there", async () => {
   const code = await bundle();
   assert.doesNotMatch(code, /ext\/skills\/node/);
-  const page = (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)) as typeof browser &
-    Pick<typeof import("@modelcontextprotocol/client"), "Client"> &
-    Pick<typeof import("@modelcontextprotocol/server"), "InMemoryTransport">;
+  const page = await load(code);
   assert.equal(page.skillsDir, undefined);
   await assert.rejects(page.loadSkills(), /not available in a browser/);
   for (const server of [page.buildServer(), await page.createServer()]) {
