@@ -7,6 +7,7 @@
  * JS looks a value up with the index as it is, a bigint, and throws (issue #249). Each batch keeps its dictionary.
  */
 import { type Data, DataType, Dictionary, Field, Int32, makeData, RecordBatch, Schema, Struct, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
+import { columnToArray } from "./access.ts";
 
 interface Merged {
   readonly type: Dictionary;
@@ -33,7 +34,7 @@ function merge(type: Dictionary, dictionaries: ReadonlySet<Vector>): Merged {
   let firstSize = 0;
   const numbers = new Map(
     [...dictionaries].map((dictionary, k) => {
-      const mapped = Array.from(dictionary as Iterable<string | null>, (value) => {
+      const mapped = (columnToArray(dictionary, "utf8") as (string | null)[]).map((value) => {
         if (value === null) return null;
         if (!values.has(value)) values.set(value, values.size);
         return values.get(value) as number;
