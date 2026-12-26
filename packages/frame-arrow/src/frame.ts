@@ -12,6 +12,7 @@ import { describeField, describeSchema, type DType, type FieldDescriptor } from 
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
 import { withSingleDictionaries } from "./ipc-dictionaries.ts";
+import { withWritableNames } from "./ipc-names.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -250,7 +251,7 @@ export class Frame {
     // Leave out batches without rows: Arrow writes them without the dictionaries they refer to, or with fewer columns
     // than the schema has, and pyarrow refuses such a file.
     const rows = new Table(table.schema, table.batches.filter((batch) => batch.numRows > 0));
-    return tableToIPC(withSingleDictionaries(rows), "file");
+    return tableToIPC(withWritableNames(withSingleDictionaries(rows)), "file");
   }
 
   nullCount(): Record<string, number> {
