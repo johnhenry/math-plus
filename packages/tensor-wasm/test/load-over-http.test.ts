@@ -1,17 +1,19 @@
 /** Issue #301: the module and its .wasm files served over http, as JSR does for Deno. */
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import * as nodeModule from "node:module";
 import type { AddressInfo } from "node:net";
+import { makeTest } from "../../../test/harness.ts";
+// @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
+const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 
 const PACKAGE = new URL("../", import.meta.url);
 // Node does not import from http: these hooks answer for our server's modules only. Bun has no such hooks.
 const registerHooks = process.versions.bun ? undefined : nodeModule.registerHooks;
 
-test("Kernels.load() fetches the kernels when the module has an http URL", async () => {
-  if (registerHooks === undefined) return console.log("[skip] Bun has no module hooks"); // counted by scripts/test-bun.mjs
+test("Kernels.load() fetches the kernels when the module has an http URL", async (t) => {
+  if (registerHooks === undefined) return t.skip("Bun has no module hooks");
   const requests: string[] = [];
   let missing = "";
   const server = createServer((request, response) => {
