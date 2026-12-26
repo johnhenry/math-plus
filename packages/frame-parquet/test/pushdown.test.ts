@@ -111,6 +111,27 @@ test("a filter with $or or $and next to another key still skips row groups", asy
   assert.ok(plain.bytes * 3 < (await read(every)).bytes);
 });
 
+test("#263 a plain value skips the same row groups as $eq", async () => {
+  // `as never`: hyparquet matches a plain value, but its types leave it out
+  const inner = await asyncBufferFromFile(FIXTURE);
+  const read = async (filter: ParquetQueryFilter) => {
+    const { file, stats } = countingBuffer(inner);
+    const frame = await readParquetFile(file, { filter, ...SMALL_FOOTER_FETCH });
+    return { rows: frame.toRows(), ...stats };
+  };
+  const long = await read({ value: { $eq: 5600 } });
+  assert.equal(long.rows.length, 1);
+  assert.deepEqual(await read({ value: 5600 } as never), long);
+  assert.deepEqual(await read({ $and: [{ value: 5600 }, { value: { $gt: 0 } }] } as never), await read({ $and: [{ value: { $eq: 5600 } }, { value: { $gt: 0 } }] }));
+  const none = await read({ value: -1 } as never);
+  assert.deepEqual([none.rows.length, none], [0, await read({ value: { $eq: -1 } })]);
+  assert.ok(long.bytes * 3 < (await read({ value: { $gte: 0 } })).bytes);
+  // every kind of plain value gives the same rows in both forms
+  for (const value of [5600, "5600", 5600n, true, Number.NaN, undefined, [5600]]) {
+    assert.deepEqual((await read({ value } as never)).rows, (await read({ value: { $eq: value } } as never)).rows, String(value));
+  }
+});
+
 test("control case: a full read (no columns/filter) really does fetch the whole file's data", async () => {
   const inner = await asyncBufferFromFile(FIXTURE);
   const full = countingBuffer(inner);

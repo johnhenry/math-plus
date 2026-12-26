@@ -39,7 +39,8 @@ function conditionsOn(path: string, condition: unknown): ParquetQueryFilter[] {
   const on = (c: unknown) => ({ [path]: c }) as ParquetQueryFilter;
   const isNull = { $or: [on({ $eq: null }), on({ $eq: undefined })] };
   if (condition === null) return [isNull];
-  if (typeof condition !== "object" || Array.isArray(condition)) return [on(condition)]; // a plain value
+  // A plain value. hyparquet matches it as it matches `$eq`, but skips row groups for operators only (issue #263).
+  if (typeof condition !== "object" || Array.isArray(condition)) return [on({ $eq: condition })];
   const { $not, ...rest } = condition as Record<string, unknown>;
   const filters: ParquetQueryFilter[] = [];
   if ($not !== undefined) filters.push({ $nor: [and(conditionsOn(path, $not))] });
