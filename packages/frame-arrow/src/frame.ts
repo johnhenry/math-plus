@@ -12,7 +12,6 @@ import { describeField, describeSchema, type DType, type FieldDescriptor } from 
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
 import { withSingleDictionaries } from "./ipc-dictionaries.ts";
-import { withWritableNames } from "./ipc-names.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -26,6 +25,7 @@ import { checkedNames, refuseRepeatedNames } from "./plan-names.ts";
 import { Series } from "./series.ts";
 import { withNullability } from "./nullable.ts";
 import { frameToTensor } from "./tensor.ts";
+import { withWritableNames } from "./ipc-names.ts";
 
 export type { FillNullValue, JoinOptions, JoinHow, SortKey, Wanted } from "./plan.ts";
 export type { FieldDescriptor } from "./dtype.ts";
