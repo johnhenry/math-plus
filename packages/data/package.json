@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-data",
-  "version": "0.0.5",
+  "version": "0.1.0",
   "description": "Async dataset pipelines for math-plus (issue #22) — the v2 `data` namespace: a curated Dataset facade over @johnhenry/iteration (chunk/batch/shuffle/epochs/mapConcurrent/prefetch/fold, AbortSignal cancellation) producing Tensor batches for tensor-autograd's trainer",
   "type": "module",
   "exports": {
