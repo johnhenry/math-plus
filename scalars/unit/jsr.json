@@ -2,5 +2,14 @@
   "name": "@johnhenry/math-plus-unit",
   "version": "0.0.3",
   "license": "MIT",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
+  }
 }

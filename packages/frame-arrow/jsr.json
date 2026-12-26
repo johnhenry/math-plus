@@ -7,5 +7,14 @@
     "@johnhenry/math-plus-special": "jsr:@johnhenry/math-plus-special@^0.1.1",
     "apache-arrow": "npm:apache-arrow@21.2.0",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

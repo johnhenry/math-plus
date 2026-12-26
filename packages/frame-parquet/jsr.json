@@ -10,5 +10,14 @@
     "hyparquet-compressors": "npm:hyparquet-compressors@1.1.5",
     "@hpcc-js/wasm-zstd": "npm:@hpcc-js/wasm-zstd@1.15.0",
     "@johnhenry/math-plus-frame-arrow": "jsr:@johnhenry/math-plus-frame-arrow@^0.1.3"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

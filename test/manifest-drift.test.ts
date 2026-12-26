@@ -22,7 +22,7 @@ const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 // @ts-expect-error -- plain .mjs script without type declarations (importing it does not write files)
-import { PACKAGE_DIRS, buildImports, jsrRange } from "../scripts/sync-jsr-configs.mjs";
+import { PACKAGE_DIRS, buildImports, buildPublish, jsrRange } from "../scripts/sync-jsr-configs.mjs";
 // @ts-expect-error -- plain .mjs script without type declarations (importing it does not rewrite files)
 import { addSelfTypes, findMissingSelfTypes, findTsSpecifiers, rewriteSpecifiers } from "../scripts/rewrite-dts-extensions.mjs";
 import { dirname, join } from "node:path";
@@ -189,6 +189,14 @@ test("math and iteration come from npm in every jsr.json: JSR has old versions o
       if (range) assert.equal(imports[name], `npm:${name}@${jsrRange(range)}`, `${dir}: run node scripts/sync-jsr-configs.mjs`);
     }
   }
+});
+
+test("jsr.json publishes the source, the documents and the extra folders of package.json's files, and no tests", () => {
+  for (const dir of PACKAGE_DIRS as string[]) {
+    const read = (file: string) => JSON.parse(readFileSync(join(ROOT, dir, file), "utf8"));
+    assert.deepEqual(read("jsr.json").publish, buildPublish(read("package.json")), `${dir}: run node scripts/sync-jsr-configs.mjs`);
+  }
+  assert.ok(buildPublish({ files: ["dist", "skills"] }).include.includes("skills/**/*"));
 });
 
 test("sync-jsr-configs.mjs generates valid specifiers from every package.json (what the release job publishes)", () => {

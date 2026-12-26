@@ -10,5 +10,14 @@
     "@johnhenry/math-plus-fft": "jsr:@johnhenry/math-plus-fft@^0.0.6",
     "@johnhenry/math-plus-scalar-types": "jsr:@johnhenry/math-plus-scalar-types@^0.0.5",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

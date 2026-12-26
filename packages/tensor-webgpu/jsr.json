@@ -9,5 +9,14 @@
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2",
     "@johnhenry/math-plus-tensor-cpu": "jsr:@johnhenry/math-plus-tensor-cpu@^0.3.0",
     "@johnhenry/tensor-backend": "npm:@johnhenry/tensor-backend@^0.4.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

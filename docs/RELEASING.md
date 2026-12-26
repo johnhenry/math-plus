@@ -133,6 +133,10 @@ touches `package.json`) is picked up automatically.
 - `@johnhenry/math` and `@johnhenry/iteration` map to `npm:` too. They live in
   [`johnhenry/math`](https://github.com/johnhenry/math), which no longer publishes to JSR
   ([#177](https://github.com/johnhenry/math/pull/177)): JSR has old versions of them only.
+- The script also writes the list of files that go to JSR (`publish`): `src/`, the README, the
+  changelog, `package.json`, `jsr.json`, and what `files` in `package.json` has besides `dist/` (the
+  skills of `math-plus-mcp`, the built kernels of `math-plus-tensor-wasm`). Tests, fixtures and
+  scripts stay out.
 - `--allow-slow-types` is passed to every `jsr publish` call — JSR's fast type-checker is stricter
   than `tsc` about some patterns already in use here (private fields, complex generics); revisit
   removing the flag package-by-package once each one is verified clean under JSR's own checker.

@@ -8,5 +8,14 @@
   },
   "imports": {
     "@johnhenry/math-plus-special": "jsr:@johnhenry/math-plus-special@^0.1.1"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

@@ -5,5 +5,14 @@
   "exports": "./src/index.ts",
   "imports": {
     "@johnhenry/math": "npm:@johnhenry/math@^0.6.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }

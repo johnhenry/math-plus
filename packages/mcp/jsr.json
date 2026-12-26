@@ -8,5 +8,15 @@
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2",
     "@modelcontextprotocol/server": "npm:@modelcontextprotocol/server@^2.5.0",
     "zod": "npm:zod@^4.2.0"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*",
+      "README.md",
+      "CHANGELOG.md",
+      "package.json",
+      "jsr.json"
+    ]
   }
 }
