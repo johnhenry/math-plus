@@ -75,7 +75,9 @@ import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from ".
 import { buildVector, tableOf } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
-const utf8Decoder = new TextDecoder();
+/** Keeps a byte order mark at the start of a text. Without it in the statistics, "\ufeffid" has the maximum "id", and a
+ * filter skips row groups that have matching rows. */
+const utf8Decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 function unreachableParser(kind: string): () => never {
   return () => {

@@ -33,6 +33,7 @@ import { makeTest } from "../../../test/harness.ts";
 // @ts-ignore -- bun types are not installed; only evaluated under Bun (see test/harness.ts)
 const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("bun:test") : null);
 import { asyncBufferFromFile, type AsyncBuffer, type ParquetQueryFilter } from "hyparquet";
+import { ByteWriter, ParquetWriter, parquetWriteBuffer } from "hyparquet-writer";
 import { readParquetFile } from "../src/index.ts";
 
 const FIXTURE = new URL("fixtures/pushdown.parquet", import.meta.url).pathname;
@@ -109,6 +110,60 @@ test("a filter with $or or $and next to another key still skips row groups", asy
   assert.deepEqual(await read({ ...every, value: { $gt: 5990.5 } } as never), plain);
   assert.deepEqual(await read({ ...every, $and: [{ value: { $gt: 5990.5 } }] } as never), plain);
   assert.ok(plain.bytes * 3 < (await read(every)).bytes);
+});
+
+test("#263 a plain value skips the same row groups as $eq", async () => {
+  // `as never`: hyparquet matches a plain value, but its types leave it out
+  const inner = await asyncBufferFromFile(FIXTURE);
+  const read = async (filter: ParquetQueryFilter) => {
+    const { file, stats } = countingBuffer(inner);
+    const frame = await readParquetFile(file, { filter, ...SMALL_FOOTER_FETCH });
+    return { rows: frame.toRows(), ...stats };
+  };
+  const long = await read({ value: { $eq: 5600 } });
+  assert.equal(long.rows.length, 1);
+  assert.deepEqual(await read({ value: 5600 } as never), long);
+  assert.deepEqual(await read({ $and: [{ value: 5600 }, { value: { $gt: 0 } }] } as never), await read({ $and: [{ value: { $eq: 5600 } }, { value: { $gt: 0 } }] }));
+  const none = await read({ value: -1 } as never);
+  assert.deepEqual([none.rows.length, none], [0, await read({ value: { $eq: -1 } })]);
+  assert.ok(long.bytes * 3 < (await read({ value: { $gte: 0 } })).bytes);
+  // every kind of plain value gives the same rows in both forms
+  for (const value of [5600, "5600", 5600n, true, Number.NaN, undefined, [5600]]) {
+    assert.deepEqual((await read({ value } as never)).rows, (await read({ value: { $eq: value } } as never)).rows, String(value));
+  }
+});
+
+const bufferOf = (bytes: Uint8Array): AsyncBuffer => ({ byteLength: bytes.length, slice: async (start, end) => new Uint8Array(bytes.subarray(start, end)).buffer });
+
+test("text that starts with a byte order mark keeps it, also in the statistics", async () => {
+  // written directly: Arrow JS drops the mark when a Frame hands its text over
+  const file = parquetWriteBuffer({ columnData: [{ name: "s", data: ["apple", "\ufeffid", "zebra"] }, { name: "k", data: [0n, 1n, 2n] }] });
+  const rows = async (s: unknown) => (await readParquetFile(file, { filter: { s } as never, columns: ["k"] })).getSeries("k").toArray();
+  for (const [filter, expected] of [
+    ["zebra", [2n]],
+    [{ $eq: "zebra" }, [2n]],
+    [{ $in: ["zebra", "x"] }, [2n]],
+    [{ $gte: "zebra" }, [1n, 2n]],
+    ["\ufeffid", [1n]],
+    [{ $eq: "\ufeffid" }, [1n]],
+    ["id", []],
+  ] as const) {
+    assert.deepEqual(await rows(filter), expected, JSON.stringify(filter));
+  }
+});
+
+test("an empty list as a plain value finds the empty lists of a repeated column", async () => {
+  const int = { type: "INT32", repetition_type: "REQUIRED" } as const;
+  const writer = new ByteWriter();
+  const list = [{ name: "r", converted_type: "LIST", repetition_type: "REQUIRED", num_children: 1 }, { name: "list", repetition_type: "REPEATED", num_children: 1 }, { name: "element", ...int }] as const;
+  const file = new ParquetWriter({ writer, schema: [{ name: "root", num_children: 2 }, { name: "k", ...int }, ...list] });
+  file.write({ columnData: [{ name: "k", data: [0, 1, 2] }, { name: "r", data: [[1], [], [2, 3]] }] });
+  // the writer has no repeated columns without a LIST group, but the pages are the same: only the footer differs
+  file.schema = [{ name: "root", num_children: 2 }, { name: "k", ...int }, { name: "r", type: "INT32", repetition_type: "REPEATED" }];
+  for (const group of file.row_groups) (group.columns[1]?.meta_data as { path_in_schema: string[] }).path_in_schema = ["r"];
+  file.finish();
+  const read = await readParquetFile(bufferOf(writer.getBytes()), { filter: { r: [] } as never, columns: ["k"] });
+  assert.deepEqual(read.getSeries("k").toArray(), [1]);
 });
 
 test("control case: a full read (no columns/filter) really does fetch the whole file's data", async () => {
