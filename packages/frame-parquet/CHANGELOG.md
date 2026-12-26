@@ -1,5 +1,25 @@
 # @johnhenry/math-plus-frame-parquet
 
+## 0.2.0
+
+### Minor Changes
+
+- 33ba755: `readParquet`, `scanParquet` and `scanParquetLazy` look up every name of a `filter` in the file.
+
+  - **Breaking:** a struct field that does not exist throws and lists the ones that do, as a column does. `{ "s.typo": null }` returned every row, and `{ "s.typo": { $eq: 1 } }` none. The same for `a.b` where `a` is not a struct.
+  - **Breaking:** a filter on a map, or on a key of one such as `m.color`, throws when the map is not one of the `columns` too. It already threw when the map is read: hyparquet makes an object of a map, which loses repeated keys and the types of the keys. Read the map and filter the rows instead.
+  - **Breaking:** some names that worked by accident, as they are properties in JavaScript or an old way to write lists, throw: `li.length` for a list, `s.length` and `s.0` for a text, `a.0` for a list in the old two-level form that is not read.
+  - New: a column or field with a dot in its own name can be used. In a file with the columns `k` and `a.b`, a filter on `a.b` said that there is no column `a`. If `a.b` is a column and also the field `b` of a struct `a`, the filter throws.
+
+### Patch Changes
+
+- 920f80c: **Fixes wrong results.** Text in a Parquet file that starts with a byte order mark (U+FEFF) keeps it while a `filter` runs. The mark was dropped, also from the smallest and largest value of a row group, so `{ s: { $eq: "zebra" } }`, `$in`, `$gte` and other operators could miss rows, and `{ s: "id" }` matched a cell that holds the mark and `id`.
+- 193b9a8: `readParquet`: a `filter` with a plain value, `{ id: 5 }`, skips row groups as `{ id: { $eq: 5 } }` does. It returned the right rows, but read every row group. The same for `scanParquet` and `readParquetFile`.
+- a05328b: **Fixes wrong results.** A Parquet column that is repeated without a `LIST` group around it, as some older tools and protobuf converters write, is read as a list. It was read as a column of single values, and a row with `[2, 3]` gave `0` without an error. A repeated group is read as a list of structs.
+- Updated dependencies [4773c10]
+- Updated dependencies [5cd5d91]
+  - @johnhenry/math-plus-frame-arrow@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes
