@@ -68,7 +68,10 @@ export function tableToCSV(table: Table): string {
     const desc = describeField(f);
     return { dtype: desc.dtype, values: columnToArray(table.getChild(f.name) as Vector, desc.dtype) };
   });
-  const lines: string[] = [fields.map((f) => escapeCsvField(f.name)).join(",")];
+  const header = fields.map((f) => escapeCsvField(f.name)).join(",");
+  // A mark at the very start of a file counts as an encoding mark, not as text. In quotes it stays part of the name.
+  const [first] = fields;
+  const lines: string[] = [header.startsWith("\ufeff") && first ? `"${first.name}"${header.slice(first.name.length)}` : header];
   for (let i = 0; i < table.numRows; i++) {
     lines.push(columns.map((c) => escapeCsvField(formatCell(c.values[i], c.dtype))).join(","));
   }

@@ -76,8 +76,10 @@ export class Frame {
    * A header row in which a name (or an empty cell) occurs twice throws. Pass
    * `header` with names to use in place of that row. When the file has no
    * header row, so that its first row is data, pass `hasHeader: false` too.
+   *
+   * One byte order mark (U+FEFF) at the start of the text is left out.
    */
-  static fromCSV(text: string, options: FromCsvOptions = {}): Frame {
+  static fromCSV(text: string, options?: FromCsvOptions | null): Frame {
     return Frame.fromArrow(parseCsvToTable(text, options));
   }
 

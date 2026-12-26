@@ -125,3 +125,39 @@ test("Frame.fromCSV: `header` replaces the header row, and with hasHeader: false
   assert.throws(() => Frame.fromCSV("1,2\n3\n", { header, hasHeader: false }), /Row 2 has 1 fields, but the first row has 2/);
   for (const wrong of [false, true, "x,y"]) assert.throws(() => Frame.fromCSV("a,b\n1,2\n", { header: wrong as never }), /`header` must be an array/);
 });
+
+test("Frame.fromCSV: one byte order mark at the start of the text is left out (issue #251)", () => {
+  const M = "\ufeff";
+  const plain = Frame.fromCSV(`${M}id,x\n1,2\n`);
+  assert.deepEqual(plain.columns, ["id", "x"]);
+  assert.deepEqual(plain.getSeries("id").toArray(), [1n]);
+  assert.deepEqual(Frame.fromCSV(`${M}"id",x\n1,2\n`).columns, ["id", "x"]);
+  assert.deepEqual(Frame.fromCSV(`${M}"a,b",x\n1,2\n`).columns, ["a,b", "x"]);
+  assert.throws(() => Frame.fromCSV(`${M}id,id\n1,2\n`), /more than one column is called "id"/);
+  const data = Frame.fromCSV(`${M}1,2\n3,4\n`, { header: ["a", "b"], hasHeader: false });
+  assert.deepEqual(data.schema.map((c) => c.dtype), ["int64", "int64"]);
+  assert.deepEqual(data.toRows(), [{ a: 1n, b: 2n }, { a: 3n, b: 4n }]);
+  assert.throws(() => Frame.fromCSV(M), /Need at least a header row/);
+  // Only one, and only at the start.
+  assert.deepEqual(Frame.fromCSV(`${M}${M}id,${M}x\n${M}a,b\n`).toRows(), [{ [`${M}id`]: `${M}a`, [`${M}x`]: "b" }]);
+});
+
+test("Frame.toCSV: a first name that starts with a byte order mark reads back (issue #251)", () => {
+  const M = "\ufeff";
+  for (const names of [[`${M}id`, "x"], [M, "x"], [`${M}a,"b"`, "x"], ["id", `${M}x`]]) {
+    const frame = Frame.fromCSV("p,q\n1,2\n", { header: names });
+    assert.deepEqual(frame.columns, names);
+    assert.deepEqual(Frame.fromCSV(frame.toCSV()).columns, names);
+  }
+  assert.equal(Frame.fromCSV("p,q\n1,2\n", { header: [`${M}id`, "x"] }).toCSV(), `"${M}id",x\n1,2\n`);
+  assert.equal(Frame.fromCSV("p,q\n1,2\n", { header: ["id", `${M}x`] }).toCSV(), `id,${M}x\n1,2\n`);
+});
+
+test("Frame.fromCSV: names that are not strings, and null for the options (issue #251)", () => {
+  const read = (header: readonly unknown[]) => () => Frame.fromCSV("a,b\n1,2\n", { header: header as never });
+  assert.throws(read(["x", undefined]), { name: "TypeError", message: "Frame.fromCSV: every name in `header` must be a string, but name 2 is undefined." });
+  assert.throws(read([null, "y"]), { name: "TypeError", message: "Frame.fromCSV: every name in `header` must be a string, but name 1 is null." });
+  assert.throws(read(["x", 2]), { name: "TypeError", message: "Frame.fromCSV: every name in `header` must be a string, but name 2 is of type number." });
+  assert.throws(read(new Array(2)), /name 1 is undefined/);
+  assert.deepEqual(Frame.fromCSV("a,b\n1,2\n", null).toRows(), [{ a: 1n, b: 2n }]);
+});

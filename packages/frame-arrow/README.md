@@ -93,6 +93,8 @@ date, UTC midnight). To build a day count from a `Date`, use
 decimal256 and a third nesting level still throw `UnsupportedTypeError`.
 
 Text is what is stored, also when it starts with a byte order mark (U+FEFF).
+Only `Frame.fromCSV` leaves out one mark, at the very start of the file: Excel
+writes it there with "CSV UTF-8".
 Arrow JS drops that mark, so a cell that you read from the table of `toArrow()`,
 or from `series.toVector()`, does not have it.
 
