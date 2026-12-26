@@ -17,7 +17,7 @@ const { test } = makeTest((globalThis as { Bun?: unknown }).Bun ? await import("
 import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { buildServer, createServer, skillsDir as maybeSkillsDir } from "../src/server.ts";
+import { buildServer, createServer, skillsDir as maybeSkillsDir } from "../src/index.ts";
 import { calls } from "./fixtures/calls.ts";
 import { assertMatchesBaseline } from "./fixtures/compare.ts";
 

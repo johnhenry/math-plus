@@ -17,11 +17,9 @@
  * producing them token-by-token); the numeric tools are conveniences over
  * tensor-core and `MatrixMath` from @johnhenry/math.
  */
-// Namespace import, and the skills modules are imported lazily inside loadSkills(): `buildServer()` (and
-// so a browser bundle that only wants the tools) must not pull in `node:fs` at module load.
-import * as nodeUrl from "node:url";
+// This module, and what it imports, must work in a browser bundle: no Node built-in, not even in a lazy import, which
+// a bundler still has to resolve. What needs one is in skills.ts.
 import { McpServer } from "@modelcontextprotocol/server";
-import type { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { z } from "zod";
 import { Symbolic } from "@johnhenry/math";
 import { Tensor } from "@johnhenry/math-plus-tensor-core";
@@ -149,32 +147,9 @@ export const version: string = (() => {
   }
 })();
 
-/** Directory holding the skills served over the Skills extension. Resolved relative to
- * this module (`src/` in the repo, `dist/` once built), never the working directory,
- * and shipped in the npm package via `files`. `undefined` when the module is not loaded from
- * a `file:` URL (for example imported over https from JSR by Deno): there is no directory to
- * read then, and {@link createServer} degrades to tools only instead of failing at import. */
-export const skillsDir: string | undefined = (() => {
-  const url = new URL("../skills", import.meta.url);
-  return url.protocol === "file:" ? nodeUrl.fileURLToPath(url) : undefined;
-})();
-
-/** The loaded skill catalog (attach it to any number of servers). */
-export type SkillsCatalog = Awaited<ReturnType<typeof SkillsExtension.load>>;
-
-/** Load the bundled skills. Strict: a malformed skill fails loudly instead of being skipped. */
-export async function loadSkills(): Promise<SkillsCatalog> {
-  if (skillsDir === undefined) throw new Error("bundled skills are not available: this module was not loaded from a file: URL");
-  const [{ SkillsExtension }, { nodeSkillFiles }] = await Promise.all([
-    import("@modelcontextprotocol/server/ext/skills"),
-    import("@modelcontextprotocol/server/ext/skills/node"),
-  ]);
-  return SkillsExtension.load(nodeSkillFiles(skillsDir), { strict: true });
-}
-
 /**
  * The math tools as a bare `McpServer` (synchronous, no skills): the pre-v2 entry point,
- * unchanged. Use {@link createServer} to also serve the bundled skills.
+ * unchanged. Use `createServer` (skills.ts) to also serve the bundled skills.
  */
 export function buildServer(): McpServer {
   const server = new McpServer({ name: "@johnhenry/math-plus-mcp", version });
@@ -490,17 +465,4 @@ async function guarded(req: Request): Promise<never> {
   } catch (e) {
     return err(e) as never;
   }
-}
-
-/**
- * The math tools plus the bundled skills (SEP-2640 Skills extension: `skills/list`,
- * `skills/get`, `skill://` resources). Async because the skill catalog is read from disk.
- * Pass a catalog from {@link loadSkills} to reuse one across servers; one catalog may be
- * attached to any number of servers, but each server takes only one skills extension.
- */
-export async function createServer(catalog?: SkillsCatalog): Promise<McpServer> {
-  const server = buildServer();
-  if (catalog === undefined && skillsDir === undefined) return server; // e.g. JSR over https: tools only
-  (catalog ?? (await loadSkills())).attach(server);
-  return server;
 }

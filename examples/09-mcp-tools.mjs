@@ -1,5 +1,5 @@
 // mcp: the math-plus MCP server, driven programmatically over an in-memory
-// transport — the same wire path an agent host uses (`npx math-plus-mcp`
+// transport — the same wire path an agent host uses (`npx -y @johnhenry/math-plus-mcp`
 // for the stdio binary). Symbolic CAS tools + guarded numeric tools; no
 // arbitrary code execution, every limit a hard constant.
 //

@@ -11,10 +11,10 @@ anywhere Node runs.
 
 ```bash
 # stdio transport — works with any MCP host
-npx math-plus-mcp
+npx -y @johnhenry/math-plus-mcp
 
 # e.g. with Claude Code:
-claude mcp add math-plus -- npx math-plus-mcp
+claude mcp add math-plus -- npx -y @johnhenry/math-plus-mcp
 ```
 
 On Node 24, npm warns (`EBADENGINE`) that `@johnhenry/math` asks for Node 26. The server
@@ -115,6 +115,14 @@ import { createServer, buildServer } from "@johnhenry/math-plus-mcp";
 const withSkills = await createServer(); // tools + bundled skills (what the CLI runs)
 const toolsOnly = buildServer();         // tools only, synchronous, as before
 ```
+
+### In a browser
+
+A bundler that builds for the browser (the `browser` condition in `exports`) gets an entry without Node's
+built-ins, with the same names and the same sixteen tools. There are no skills: `createServer()` gives what
+`buildServer()` gives, `skillsDir` is `undefined`, and `loadSkills()` rejects. Connect it with an in-memory
+transport. The tools run on the thread that calls them, without the 5 s and 256 MB limits; see the safety notes
+above before you pass on input that you do not trust. Bundlers for edge runtimes that use this condition get the same entry.
 
 ### Mounting the tools on your own server
 
