@@ -1,10 +1,10 @@
 {
   "name": "@johnhenry/math-plus-data",
-  "version": "0.0.2",
+  "version": "0.0.5",
   "license": "MIT",
   "exports": "./src/index.ts",
   "imports": {
-    "@johnhenry/iteration": "jsr:@johnhenry/iteration@^0.3.0",
-    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.1.1"
+    "@johnhenry/iteration": "npm:@johnhenry/iteration@^0.3.0",
+    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2"
   }
 }

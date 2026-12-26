@@ -180,6 +180,17 @@ test("every committed jsr.json import specifier is one Deno/JSR accept (single c
   assert.deepEqual(bad, [], `invalid JSR import specifiers (run node scripts/sync-jsr-configs.mjs):\n${bad.join("\n")}`);
 });
 
+test("math and iteration come from npm in every jsr.json: JSR has old versions of them only (johnhenry/math#177)", () => {
+  for (const dir of PACKAGE_DIRS as string[]) {
+    const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+    const { imports = {} } = JSON.parse(readFileSync(join(ROOT, dir, "jsr.json"), "utf8")) as { imports?: Record<string, string> };
+    for (const name of ["@johnhenry/math", "@johnhenry/iteration"]) {
+      const range = pkg.dependencies?.[name] ?? pkg.peerDependencies?.[name];
+      if (range) assert.equal(imports[name], `npm:${name}@${jsrRange(range)}`, `${dir}: run node scripts/sync-jsr-configs.mjs`);
+    }
+  }
+});
+
 test("sync-jsr-configs.mjs generates valid specifiers from every package.json (what the release job publishes)", () => {
   const bad: string[] = [];
   for (const dir of PACKAGE_DIRS as string[]) {
