@@ -18,12 +18,12 @@ const k: SchemaElement = { name: "k", type: "INT32", repetition_type: "REQUIRED"
  * a required list of required elements are the same, so only the footer is changed. `element` has the names and types,
  * the element itself first; `leaves` the paths of its columns.
  */
-function repeated(rows: unknown[][], element: SchemaElement[], leaves: string[][] = [["r"]], annotation: Partial<SchemaElement> = {}): Uint8Array {
+function repeated(rows: unknown[][], element: SchemaElement[], leaves: string[][] = [["r"]], annotation: Partial<SchemaElement> = {}, statistics = true): Uint8Array {
   const [first, ...rest] = element as [SchemaElement, ...SchemaElement[]];
   const bytes = new ByteWriter();
   const list: SchemaElement[] = [{ name: "r", converted_type: "LIST", repetition_type: "REQUIRED", num_children: 1 }, { name: "list", repetition_type: "REPEATED", num_children: 1 }];
-  const writer = new ParquetWriter({ writer: bytes, schema: [root(2), k, ...list, { ...first, name: "element", repetition_type: "REQUIRED" }, ...rest] });
-  writer.write({ columnData: [{ name: "k", data: rows.map((_, i) => i) }, { name: "r", data: rows }], rowGroupSize: 3 });
+  const writer = new ParquetWriter({ writer: bytes, schema: [root(2), k, ...list, { ...first, name: "element", repetition_type: "REQUIRED" }, ...rest], statistics });
+  writer.write({ columnData: [{ name: "k", data: rows.map((_, i) => i) }, { name: "r", data: rows, columnIndex: statistics }], rowGroupSize: 3 });
   writer.schema = [root(2), k, { ...first, ...annotation, name: "r", repetition_type: "REPEATED" }, ...rest];
   for (const group of writer.row_groups) {
     leaves.forEach((path, i) => {
@@ -84,4 +84,22 @@ test("a repeated LIST group throws", async () => {
   const bytes = repeated([[{ x: 1 }]], [{ name: "r", num_children: 1 }, { name: "x", type: "INT32", repetition_type: "REQUIRED" }], [["r", "x"]], { converted_type: "LIST" });
   await assert.rejects(readParquetFile(bufferOf(bytes)), (error) => error instanceof UnsupportedParquetTypeError && /"r".*repeated itself/.test(error.message));
   assert.deepEqual((await readParquetFile(bufferOf(bytes), { columns: ["k"] })).columns, ["k"]);
+});
+
+test("a filter on the column itself finds the rows that a scan of everything finds (issue #278)", async () => {
+  const text = [["a"], [], ["b", "c"], ["d"], ["a", "e"], ["f"], [], []];
+  const cases: [unknown[][], SchemaElement, unknown[]][] = [
+    [[...INTS, [], []], { name: "r", type: "INT32" }, [0, 3, 9, [], [1], [2, 3]]],
+    [text, { name: "r", type: "BYTE_ARRAY", converted_type: "UTF8" }, ["", "b", "z", [], ["a"], ["b", "c"]]],
+  ];
+  for (const [rows, element, values] of cases) {
+    const [skipping, scanning] = [true, false].map((statistics) => bufferOf(repeated(rows, [element], [["r"]], {}, statistics)));
+    const conditions = values.flatMap((v) => [v, { $in: [v] }, { $nin: [v] }, ...["$eq", "$ne", "$gt", "$gte", "$lt", "$lte"].map((op) => ({ [op]: v }))]);
+    for (const r of [null, { $ne: null }, ...conditions]) {
+      const [got, want] = await Promise.all([skipping, scanning].map((file) => readParquetFile(file as AsyncBuffer, { filter: { r } as never })));
+      assert.deepEqual(got?.toRows(), want?.toRows(), JSON.stringify(r));
+    }
+    const empty = await readParquetFile(skipping as AsyncBuffer, { filter: { r: { $eq: [] } } as never });
+    assert.deepEqual(empty.getSeries("k").toArray(), rows.flatMap((row, i) => (row.length === 0 ? [i] : [])));
+  }
 });

@@ -65,7 +65,7 @@ import {
   type ParquetParsers,
   type ParquetQueryFilter,
 } from "hyparquet";
-import { withoutCutText } from "./cut-text.ts";
+import { withoutWrongBounds } from "./bounds.ts";
 import { compressors } from "hyparquet-compressors";
 import { checkedSchema } from "./checked-schema.ts";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
@@ -99,7 +99,7 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
     const isMap = e.converted_type === "MAP" || e.logical_type?.type === "MAP";
     return isMap || isDecimal(e) ? { ...e, converted_type: undefined, logical_type: undefined } : e;
   });
-  return { ...metadata, schema, row_groups: withoutCutText(metadata) };
+  return { ...metadata, schema, row_groups: withoutWrongBounds(metadata) };
 }
 
 /** Whether a filter on `path` would compare a cell with something in it that `is` picks: a decimal, or a map. */
