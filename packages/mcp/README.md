@@ -112,6 +112,14 @@ const withSkills = await createServer(); // tools + bundled skills (what the CLI
 const toolsOnly = buildServer();         // tools only, synchronous, as before
 ```
 
+### In a browser
+
+A bundler that builds for the browser (the `browser` condition in `exports`) gets an entry without Node's
+built-ins, with the same names and the same sixteen tools. There are no skills: `createServer()` gives what
+`buildServer()` gives, `skillsDir` is `undefined`, and `loadSkills()` rejects. Connect it with an in-memory
+transport. The tools run on the thread that calls them, without the 5 s and 256 MB limits; see the safety notes
+above before you pass on input that you do not trust. Bundlers for edge runtimes that use this condition get the same entry.
+
 ### Mounting the tools on your own server
 
 To add the sixteen tools to an `McpServer` you already run (your own name, version, other tools), use

@@ -6,6 +6,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/browser.js",
       "default": "./dist/index.js"
     }
   },
@@ -44,6 +45,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.5.0",
     "@modelcontextprotocol/server": "^2.5.0",
+    "esbuild": "^0.28.2",
     "zod": "^4.2.0"
   },
   "peerDependencies": {

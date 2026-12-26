@@ -6,7 +6,7 @@
  * skills (Skills extension) to clients that speak it.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { createServer } from "./server.ts";
+import { createServer } from "./skills.ts";
 
 const server = await createServer();
 await server.connect(new StdioServerTransport());
