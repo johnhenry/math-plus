@@ -19,6 +19,10 @@ npm install @johnhenry/math-plus-adapter-math
 Depends on `@johnhenry/math`, `tensor-core`, `tensor-compile`, and
 `frame-arrow` (all `@johnhenry/math-plus-*`).
 
+On Node 24, npm warns (`EBADENGINE`) that `@johnhenry/math` asks for Node 26. This package
+runs on Node 24 with it, and CI tests that. With npm's `engine-strict`, or Yarn 1, the install
+stops instead; use Node 26 there.
+
 ## Quick start
 
 ```js
