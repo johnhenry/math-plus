@@ -1,5 +1,13 @@
 # @johnhenry/math-plus-signal
 
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [63f3823]
+  - @johnhenry/math-plus-scalar-types@0.0.5
+  - @johnhenry/math-plus-fft@0.0.6
+
 ## 0.3.1
 
 ### Patch Changes

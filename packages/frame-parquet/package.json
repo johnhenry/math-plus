@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-frame-parquet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Parquet read/write bridge into @johnhenry/math-plus-frame-arrow's Frame, built on hyparquet (issue #20) — part of Math Plus",
   "type": "module",
   "exports": {
@@ -24,7 +24,7 @@
     "hyparquet-writer": "0.18.12",
     "hyparquet-compressors": "1.1.5",
     "@hpcc-js/wasm-zstd": "1.15.0",
-    "@johnhenry/math-plus-frame-arrow": "^0.1.1"
+    "@johnhenry/math-plus-frame-arrow": "^0.1.2"
   },
   "repository": {
     "type": "git",

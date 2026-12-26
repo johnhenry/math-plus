@@ -1,5 +1,12 @@
 # @johnhenry/math-plus-frame-arrow
 
+## 0.1.2
+
+### Patch Changes
+
+- a81f07a: **Fixes wrong results.** Text that starts with a byte order mark (U+FEFF) keeps it. Every cell that a Frame read lost it, so `writeParquet` and `toCSV()` changed the data, and `filter`, `sortBy`, `groupBy`, `join` and `unique` treated the text with and without the mark as equal. This also holds for text in a dictionary column and inside a list, struct or map. Cells that you read from `toArrow()` yourself still lose the mark: that is how Arrow JS reads text.
+- 269f897: **Fixes wrong results.** A dictionary cell whose index is not in the dictionary throws an error that names the column and the index, for every index type. It used to read as an empty text or as null. Cells under a null list, struct or map are not looked at. `Frame.fromArrow`, `Frame.fromIPC` and a lazy source look at every index once for this.
+
 ## 0.1.1
 
 ### Patch Changes
