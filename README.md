@@ -35,7 +35,7 @@ A JS/TypeScript-native numeric computation runtime — a NumPy + PyTorch + panda
 | Load/save model weights (`.safetensors`) | [`safetensors`](./packages/safetensors) — lazy reads from files, Blobs and HTTP ranges |
 | Dataframes | [`frame-arrow`](./packages/frame-arrow) (+ [`frame-parquet`](./packages/frame-parquet) for Parquet I/O) |
 | Dataset pipelines for training | [`data`](./packages/data) |
-| Talk to it from an agent | [`mcp`](./packages/mcp) (`npx math-plus-mcp`) |
+| Talk to it from an agent | [`mcp`](./packages/mcp) (`npx -y @johnhenry/math-plus-mcp`) |
 | Exchange data with Python | [`interop-python`](./packages/interop-python) (PyPI: `johnhenry-math-plus-interop`) |
 
 ## Packages
@@ -75,7 +75,7 @@ A JS/TypeScript-native numeric computation runtime — a NumPy + PyTorch + panda
 
 | Package | Role |
 |---|---|
-| [`@johnhenry/math-plus-mcp`](./packages/mcp) | MCP server: symbolic CAS + guarded numeric tools for agents (stdio, `npx math-plus-mcp`) |
+| [`@johnhenry/math-plus-mcp`](./packages/mcp) | MCP server: symbolic CAS + guarded numeric tools for agents (stdio, `npx -y @johnhenry/math-plus-mcp`) |
 | [`johnhenry-math-plus-interop`](./packages/interop-python) | **PyPI**, module `math_plus_interop`: Arrow IPC/Parquet/npy helpers for the Python side |
 | [`@johnhenry/math-plus-telemetry`](./packages/telemetry) | Shared event schema + sink registry, zero-cost no-op default |
 | [`@johnhenry/math-plus-adapter-math`](./adapters/adapter-math) | Bridge to `@johnhenry/math` (Matrix/Vector ↔ Tensor, Symbolic → IR, Graph → CSR) |

@@ -11,10 +11,10 @@ anywhere Node runs.
 
 ```bash
 # stdio transport — works with any MCP host
-npx math-plus-mcp
+npx -y @johnhenry/math-plus-mcp
 
 # e.g. with Claude Code:
-claude mcp add math-plus -- npx math-plus-mcp
+claude mcp add math-plus -- npx -y @johnhenry/math-plus-mcp
 ```
 
 ## Skills
