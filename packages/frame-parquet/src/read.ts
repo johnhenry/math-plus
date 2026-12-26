@@ -114,6 +114,10 @@ function compares(is: (node: SchemaTree) => boolean, tree: SchemaTree, path: rea
   return node !== tree && holds(node);
 }
 
+/** Whether a cell of the column is a single value, not a list, struct or map. */
+const isPlainColumn = (tree: SchemaTree, name: string): boolean =>
+  tree.children.some((c) => c.element.name === name && c.children.length === 0 && c.element.repetition_type !== "REPEATED");
+
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
 
 const holdsRenamed = (type: DataType, nameOf: (name: string) => string): boolean =>
@@ -217,19 +221,17 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   // is never even inspected, same pruning philosophy as frame-arrow itself.
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
-  const annotated = new Map(columnSchemas.map((c) => [c.name, arrowTypeFor(c)] as const).filter(([, type]) => holdsAnnotated(type)));
+  const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
   const paths = [...filterPaths.values()];
   const refused = paths.find((path) => annotated.has(path[0] as string) || compares(isMapGroup, tree, path));
   if (refused) {
     const [name] = refused as [string];
-    const type = annotated.get(name);
-    if (type === undefined || compares(isMapGroup, tree, [name])) throw refusal(name, "map");
-    throw refusal(name, "decimal", !DataType.isDecimal(type));
+    if (compares(isMapGroup, tree, [name])) throw refusal(name, "map");
+    throw refusal(name, "decimal", !isPlainColumn(tree, name));
   }
   const rounded = paths.find((path) => compares((n) => isDecimal(n.element), tree, path));
   if (rounded) {
-    const column = tree.children.find((c) => c.element.name === rounded[0]) as SchemaTree;
-    throw refusal(rounded.join("."), "decimal", column.children.length > 0 || column.element.repetition_type === "REPEATED");
+    throw refusal(rounded.join("."), "decimal", !isPlainColumn(tree, rounded[0] as string));
   }
 
   const filter = options.filter && withoutNullMatches(withStoredDates(options.filter, filterPaths, tree));
