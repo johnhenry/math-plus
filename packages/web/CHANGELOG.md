@@ -1,5 +1,18 @@
 # @johnhenry/math-plus-web
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [64cb7d9]
+- Updated dependencies [e55c3e7]
+- Updated dependencies [97b5f34]
+  - @johnhenry/math-plus-data@0.1.0
+  - @johnhenry/math-plus-adapter-math@0.2.0
+  - @johnhenry/math-plus-signal@0.3.3
+  - @johnhenry/math-plus-frame-arrow@0.2.0
+  - @johnhenry/math-plus-fft@0.0.7
+
 ## 0.4.0
 
 ### Minor Changes
