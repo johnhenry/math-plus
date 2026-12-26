@@ -6,8 +6,10 @@
  * or too ill-conditioned when the smallest pivot |u_ii| is at or below {@link PIVOT_TOL} (1e-10). The scaling
  * makes the test relative to the matrix norm (a matrix of 1e-30s is judged like a matrix of 1s), and it is
  * exact in floating point, so well-posed systems produce bit-identical solutions to the unscaled solver. The
- * tolerance sits above the reference solver's own absolute 1e-12 zeroing threshold, so the solver never
- * silently zeroes a component of an accepted system. `linalg_solve` adds a backward-error check on top.
+ * rule is stricter than the one of `MatrixMath.solve`, which from math 0.5.0 throws only when a pivot is no larger
+ * than its own possible rounding error. With math 0.0.1 (Node 24) the solver instead writes 0 for a component whose
+ * pivot is below an absolute 1e-12; the tolerance sits above that, so this never happens for an accepted system.
+ * `linalg_solve` adds a backward-error check on top.
  *
  * Everything here calls `MatrixMath` from @johnhenry/math directly, in plain f64 arrays. The adapter-math `linalg`
  * wrappers round-trip through Tensors whose default dtype is f32, which would round every result to ~7 digits
@@ -94,7 +96,11 @@ export function inverse(As: number[][], s: number): number[][] {
   return Array.from({ length: n }, (_, i) => cols.map((c) => (c[i] as number) / s));
 }
 
-/** Numerical rank of the scaled matrix (RREF with the engine's 1e-9 absolute threshold, which the scaling makes relative). */
+/**
+ * Numerical rank of the scaled matrix: the rows of its RREF with an entry above 1e-9, which the scaling makes relative.
+ * Not `MatrixMath.rank`: from math 0.5.0 that counts singular values above about 1e-16 of the largest one, so
+ * `[[1, 1], [1, 1 + 1e-13]]` has rank 2 there, while `inv` refuses the matrix.
+ */
 export function numericalRank(As: number[][]): number {
-  return MatrixMath.rank(As);
+  return rowsOf(MatrixMath.rref(As)).filter((row) => row.some((v) => Math.abs(v) > 1e-9)).length;
 }

@@ -60,7 +60,15 @@ export function lu(a: Tensor): LUDecomposition {
   return { L: fromMatrix(L), U: fromMatrix(U), P: fromMatrix(P), sign };
 }
 
-/** Solve `A·x = b` via LU decomposition. `b` is a 1-D Tensor. Reference-speed. */
+/**
+ * Solve `A·x = b` via LU decomposition. `b` is a 1-D Tensor. Reference-speed.
+ *
+ * Throws the `SingularMatrixError` of `@johnhenry/math` when `A` is singular. The test is relative to the size of the
+ * entries, so a regular matrix of very small numbers is solved. For an answer in any case use {@link leastSquares}
+ * (0 for a component that is not determined) or {@link pseudoInverse} times `b`.
+ *
+ * With `@johnhenry/math` 0.0.1, which npm installs on Node 24, a component that is not determined is 0 instead.
+ */
 export function solve(a: Tensor, b: Tensor): Tensor {
   return fromVector(MatrixMath.solve(toMatrix(a), toVector(b)));
 }
@@ -91,13 +99,8 @@ export function det(a: Tensor): number {
  * with no measured bottleneck yet, consistent with this module's existing
  * "reference-speed, not a performance claim" disclosure.
  *
- * On a singular/near-singular `A`: does NOT throw. `MatrixMath.solve`'s
- * own documented convention is to write `0` into a solution's component at
- * a near-zero pivot rather than divide by it — `inv` inherits that
- * silently-degenerate-but-defined behavior column by column, matching
- * {@link solve}'s contract exactly rather than inventing new error
- * semantics here. Use {@link det} first to check invertibility if that
- * matters to the caller.
+ * On a singular `A` it throws what {@link solve} throws. Use
+ * {@link pseudoInverse} for an answer in any case.
  */
 export function inv(a: Tensor): Tensor {
   const n = a.shape[0] as number;
@@ -121,7 +124,10 @@ export function rref(a: Tensor): Tensor {
   return fromMatrix(MatrixMath.rref(toMatrix(a)));
 }
 
-/** Matrix rank (number of nonzero rows in its RREF). Reference-speed. */
+/**
+ * Matrix rank: the number of singular values that are not 0 to working precision, relative to the largest one.
+ * Reference-speed. A Tensor is f32 by default: rounding to it can make a singular matrix regular, so use f64 here.
+ */
 export function rank(a: Tensor): number {
   return MatrixMath.rank(toMatrix(a));
 }
@@ -391,18 +397,18 @@ export function powerIteration(
   return { eigenvalue, eigenvector: v, iterations, converged };
 }
 
-/** Singular value decomposition `A = U·Σ·Vᵀ` (via the eigendecomposition of `AᵀA`). `S` is 1-D (the diagonal), descending. Reference-speed. */
+/** Singular value decomposition `A = U·Σ·Vᵀ` (via one-sided Jacobi rotations). `S` is 1-D (the diagonal), descending. Reference-speed. */
 export function svd(a: Tensor): SVDDecomposition {
   const { U, S, V } = MatrixMath.svd(toMatrix(a));
   return { U: fromMatrix(U), S: fromVector(S), V: fromMatrix(V) };
 }
 
-/** Least-squares solution of an overdetermined system `A·x ≈ b` (normal equations). Reference-speed. */
+/** Least-squares solution of an overdetermined system `A·x ≈ b` (via QR). Reference-speed. */
 export function leastSquares(a: Tensor, b: Tensor): Tensor {
   return fromVector(MatrixMath.leastSquares(toMatrix(a), toVector(b)));
 }
 
-/** The Moore-Penrose pseudo-inverse `A⁺` (via SVD). Reference-speed. */
+/** The Moore-Penrose pseudo-inverse `A⁺` (via SVD). Its entries are very large for a nearly singular `A`. Reference-speed. */
 export function pseudoInverse(a: Tensor): Tensor {
   return fromMatrix(MatrixMath.pseudoInverse(toMatrix(a)));
 }
@@ -417,7 +423,7 @@ export function spectralNorm(a: Tensor): number {
   return MatrixMath.spectralNorm(toMatrix(a));
 }
 
-/** 2-norm condition number `σ_max / σ_min`. Reference-speed. */
+/** 2-norm condition number `σ_max / σ_min`: `Infinity`, or very large, for a singular matrix. Reference-speed. */
 export function conditionNumber(a: Tensor): number {
   return MatrixMath.conditionNumber(toMatrix(a));
 }

@@ -68,7 +68,8 @@ linalg.svd(a);
   `cholesky`, `eigSymmetric` (Jacobi) and `eigGeneral` (complex
   eigenvalues, returned as `@johnhenry/math` `ComplexNumber`s),
   `powerIteration`, `svd`, `leastSquares`, `pseudoInverse`, norms and
-  `conditionNumber`.
+  `conditionNumber`. `solve` and `inv` throw the `SingularMatrixError` of
+  `@johnhenry/math` for a singular matrix.
 - **Stats:** `mean`/`median`/`percentile`/`variance`/`standardDeviation`
   (+ population variants), `correlation`, `linearRegression`,
   `Distributions`, `HypothesisTests`, `SpecialFunctions`.
