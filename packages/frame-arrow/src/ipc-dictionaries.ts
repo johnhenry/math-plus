@@ -2,26 +2,30 @@
  * An Arrow file holds one dictionary per dictionary id, and Arrow's writer throws "The Arrow File format does not support
  * replacement dictionaries" for a second one. The batches of a `concat`, or of a stream, may each have their own (issue
  * #236), so `toIPC` puts the values of those with one id together and renumbers the cells.
+ *
+ * Another change of the same columns is made when a table comes in: int64 and uint64 indices become int32, because Arrow
+ * JS looks a value up with the index as it is, a bigint, and throws (issue #249). Each batch keeps its dictionary.
  */
 import { type Data, DataType, Dictionary, Field, Int32, makeData, RecordBatch, Schema, Struct, Table, Utf8, Vector, vectorFromArray } from "apache-arrow";
 
 interface Merged {
   readonly type: Dictionary;
-  readonly dictionary: Vector;
+  /** Without it each batch keeps its own dictionary and its numbers. */
+  readonly dictionary?: Vector;
   /** For each of the dictionaries that were merged, the new number of each of its values; null stays null. */
-  readonly numbers: ReadonlyMap<Vector, readonly (number | null)[]>;
+  readonly numbers?: ReadonlyMap<Vector, readonly (number | null)[]>;
 }
 
 /** Collects the dictionaries under each id, at every nesting level. The ids are those of `type`, which comes from the table's
- * schema: the data of a later batch still has the id of the frame it came from. */
-function collect(type: DataType, chunks: readonly Data[], found: Map<number, { type: Dictionary; dictionaries: Set<Vector> }>): void {
+ * schema: the data of a later batch still has the id of the frame it came from. A chunk without rows can lack its children. */
+function collect(type: DataType, chunks: readonly Data[], found: Found): void {
   if (DataType.isDictionary(type)) {
     const entry = found.get(type.id) ?? { type, dictionaries: new Set() };
     for (const { dictionary } of chunks) if (dictionary) entry.dictionaries.add(dictionary);
     found.set(type.id, entry);
     return;
   }
-  (type.children as Field[] | undefined)?.forEach((f, i) => collect(f.type, chunks.map((c) => c.children[i] as Data), found));
+  (type.children as Field[] | undefined)?.forEach((f, i) => collect(f.type, chunks.flatMap((c) => c.children?.[i] ?? []), found));
 }
 
 function merge(type: Dictionary, dictionaries: ReadonlySet<Vector>): Merged {
@@ -57,22 +61,41 @@ function newField(field: Field, merged: ReadonlyMap<number, Merged>): Field {
   return type === field.type ? field : new Field(field.name, type, field.nullable, field.metadata);
 }
 
-/** `chunk` with `type`, which {@link newType} made from `old`. */
-function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>): Data {
+/** Whether something shows the item `j` of a list or map: nothing defines what the items of a null list hold. */
+function isShown(list: Data, j: number, shown: (i: number) => boolean): boolean {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (Number(list.valueOffsets[middle + 1]) <= j) low = middle + 1;
+    else high = middle;
+  }
+  return low < list.length && Number(list.valueOffsets[low]) <= j && list.getValid(low) && shown(low);
+}
+
+/** `chunk` with `type`, which {@link newType} made from `old`. `column` is for errors, and `shown` tells whether a cell is
+ * outside every null list, struct or map. */
+function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap<number, Merged>, column: string, shown: (i: number) => boolean = () => true): Data {
   if (!DataType.isDictionary(old)) {
     if (type === old) return chunk;
-    const children = chunk.children.map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged));
+    const inner = DataType.isStruct(old) ? (i: number) => chunk.getValid(i) && shown(i) : (j: number) => isShown(chunk, j, shown);
+    const children = (chunk.children ?? []).map((c, i) => newData(c, (old.children[i] as Field).type, (type.children[i] as Field).type, merged, column, inner));
     return chunk.clone(type, chunk.offset, chunk.length, chunk.nullCount, chunk as never, children);
   }
   const into = merged.get(old.id);
   if (!into) return chunk;
   const { length } = chunk;
-  const numbers = chunk.dictionary && into.numbers.get(chunk.dictionary);
+  const numbers = chunk.dictionary && into.numbers?.get(chunk.dictionary);
+  const size = chunk.dictionary?.length ?? 0;
   const data = new into.type.indices.ArrayType(length) as { [i: number]: number };
   const nullBitmap = new Uint8Array(Math.max(1, Math.ceil(length / 8)));
   let nullCount = 0;
   for (let i = 0; i < length; i++) {
-    const number = chunk.getValid(i) ? numbers?.[Number(chunk.values[i])] : null;
+    const index = Number(chunk.values[i]);
+    const isInside = index >= 0 && index < size;
+    if (!into.numbers && !isInside && chunk.getValid(i) && shown(i)) {
+      throw new RangeError(`column "${column}": a cell has the dictionary index ${chunk.values[i]}, but the dictionary has ${size} values`);
+    }
+    const number = !chunk.getValid(i) || !isInside ? null : into.numbers ? numbers?.[index] : index;
     if (number === null || number === undefined) {
       nullCount++;
       continue;
@@ -80,22 +103,54 @@ function newData(chunk: Data, old: DataType, type: DataType, merged: ReadonlyMap
     data[i] = number;
     nullBitmap[i >> 3] = (nullBitmap[i >> 3] as number) | (1 << (i & 7));
   }
-  return makeData({ type: into.type, length, nullCount, nullBitmap, data, dictionary: into.dictionary } as never) as Data;
+  return makeData({ type: into.type, length, nullCount, nullBitmap, data, dictionary: into.dictionary ?? chunk.dictionary } as never) as Data;
 }
 
+type Found = Map<number, { type: Dictionary; dictionaries: Set<Vector> }>;
+
 /** `table` with one dictionary for each dictionary id. Returns the same table when that is so already. */
-export function withSingleDictionaries(table: Table): Table {
-  const fields = table.schema.fields as Field[];
-  const found = new Map<number, { type: Dictionary; dictionaries: Set<Vector> }>();
-  fields.forEach((f, i) => collect(f.type, table.batches.map((b) => b.data.children[i] as Data), found));
-  const merged = new Map<number, Merged>();
-  for (const [id, { type, dictionaries }] of found) {
-    if (dictionaries.size > 1 && DataType.isUtf8(type.dictionary)) merged.set(id, merge(type, dictionaries)); // a Frame supports no other values
+export const withSingleDictionaries = (table: Table): Table =>
+  changed(table, (type, dictionaries) => (dictionaries.size > 1 ? merge(type, dictionaries) : undefined));
+
+/** `table` with int32 in place of int64 and uint64 indices. Returns the same table when it has none. */
+export const withInt32Indices = (table: Table): Table => changed(table, narrow);
+
+/** The same for the schema of a table that is not read yet. */
+export function schemaWithInt32Indices(schema: Schema): Schema {
+  const found: Found = new Map();
+  for (const f of schema.fields as Field[]) collect(f.type, [], found);
+  const changes = changesOf(found, narrow);
+  return changes.size === 0 ? schema : new Schema((schema.fields as Field[]).map((f) => newField(f, changes)), schema.metadata);
+}
+
+function narrow(type: Dictionary, dictionaries: ReadonlySet<Vector>): Merged | undefined {
+  if ((type.indices.bitWidth as number) !== 64) return undefined; // Arrow's own type for indices leaves 64 bits out, but a file can have them
+  for (const { length } of dictionaries) {
+    if (length > 2 ** 31 - 1) throw new Error(`a dictionary column has ${length} different values; a Frame can read at most ${2 ** 31 - 1}`);
   }
+  return { type: new Dictionary(type.dictionary, new Int32(), type.id, type.isOrdered) };
+}
+
+type Change = (type: Dictionary, dictionaries: ReadonlySet<Vector>) => Merged | undefined;
+
+function changesOf(found: Found, change: Change): Map<number, Merged> {
+  const changes = new Map<number, Merged>();
+  for (const [id, { type, dictionaries }] of found) {
+    const made = DataType.isUtf8(type.dictionary) ? change(type, dictionaries) : undefined; // a Frame supports no other values
+    if (made) changes.set(id, made);
+  }
+  return changes;
+}
+
+function changed(table: Table, change: Change): Table {
+  const fields = table.schema.fields as Field[];
+  const found: Found = new Map();
+  fields.forEach((f, i) => collect(f.type, table.batches.flatMap((b) => b.data.children[i] ?? []), found));
+  const merged = changesOf(found, change);
   if (merged.size === 0) return table;
   const schema = new Schema(fields.map((f) => newField(f, merged)), table.schema.metadata);
   const batches = table.batches.map((b) => {
-    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged));
+    const children = b.data.children.map((c, i) => newData(c as Data, (fields[i] as Field).type, (schema.fields[i] as Field).type, merged, (fields[i] as Field).name));
     return new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: b.numRows, nullCount: 0, children } as never) as never);
   });
   return new Table(schema, batches);

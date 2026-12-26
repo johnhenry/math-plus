@@ -11,7 +11,7 @@ import { type FromCsvOptions, parseCsvToTable } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
-import { withSingleDictionaries } from "./ipc-dictionaries.ts";
+import { schemaWithInt32Indices, withInt32Indices, withSingleDictionaries } from "./ipc-dictionaries.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -56,7 +56,8 @@ export class Frame {
   static fromArrow(table: Table): Frame {
     const advice = "Rename one of them, or pick columns by position with the Arrow table's selectAt([...]), before making a Frame.";
     refuseRepeatedNames("Frame.fromArrow", table.schema.names as string[], advice);
-    return new Frame({ kind: "source", table }, table);
+    const readable = withInt32Indices(table);
+    return new Frame({ kind: "source", table: readable }, readable);
   }
 
   static fromIPC(bytes: Uint8Array): Frame {
@@ -94,7 +95,7 @@ export class Frame {
    */
   static fromLazySource(schema: Schema, read: (wanted: Wanted) => Promise<Table>): Frame {
     refuseRepeatedNames("Frame.fromLazySource", schema.names as string[], "Give every column its own name.");
-    return Frame.internalFromPlan({ kind: "lazySource", schema, read });
+    return Frame.internalFromPlan({ kind: "lazySource", schema: schemaWithInt32Indices(schema), read });
   }
 
   /** Static form. See also the `.concat(...others)` instance method (a thin wrapper around this). */
