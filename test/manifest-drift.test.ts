@@ -287,7 +287,7 @@ test("addSelfTypes: inserts the directive once (after a #! line), shifts the sou
 
 test("ranges on @johnhenry/math and @johnhenry/iteration also accept the current minor", () => {
   // A caret range on 0.0.x matches that one version only, so it alone installs a second, stale copy beside the
-  // consumer's. The older alternative stays: it is the only one whose engines.node covers this repo's floor.
+  // consumer's.
   const current: Record<string, string> = { "@johnhenry/math": "^0.5.0", "@johnhenry/iteration": "^0.3.0" };
   const stale: string[] = [];
   for (const { dir } of discoverWorkspacePackages()) {
@@ -302,4 +302,15 @@ test("ranges on @johnhenry/math and @johnhenry/iteration also accept the current
     }
   }
   assert.deepEqual(stale, []);
+});
+
+test("no range on @johnhenry/math has an older alternative (issue #293)", () => {
+  // npm prefers a version whose engines.node fits. For "^0.0.1 || ^0.5.0" that is math 0.0.1 on Node 24, which gives
+  // numbers for a singular matrix, while the tests here run with the version of the lockfile. math 0.5 works on Node 24.
+  const ranges = discoverWorkspacePackages().flatMap(({ dir }) => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    return ["dependencies", "devDependencies", "peerDependencies"].flatMap((field) => pkg[field]?.["@johnhenry/math"] ?? []);
+  });
+  assert.ok(ranges.length > 0);
+  assert.deepEqual(ranges.filter((r) => r.includes("||")), []);
 });

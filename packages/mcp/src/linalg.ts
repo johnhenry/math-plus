@@ -7,8 +7,7 @@
  * makes the test relative to the matrix norm (a matrix of 1e-30s is judged like a matrix of 1s), and it is
  * exact in floating point, so well-posed systems produce bit-identical solutions to the unscaled solver. The
  * rule is stricter than the one of `MatrixMath.solve`, which from math 0.5.0 throws only when a pivot is no larger
- * than its own possible rounding error. With math 0.0.1 (Node 24) the solver instead writes 0 for a component whose
- * pivot is below an absolute 1e-12; the tolerance sits above that, so this never happens for an accepted system.
+ * than its own possible rounding error.
  * `linalg_solve` adds a backward-error check on top.
  *
  * Everything here calls `MatrixMath` from @johnhenry/math directly, in plain f64 arrays. The adapter-math `linalg`

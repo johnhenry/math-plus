@@ -66,8 +66,6 @@ export function lu(a: Tensor): LUDecomposition {
  * Throws the `SingularMatrixError` of `@johnhenry/math` when `A` is singular. The test is relative to the size of the
  * entries, so a regular matrix of very small numbers is solved. For an answer in any case use {@link leastSquares}
  * (0 for a component that is not determined) or {@link pseudoInverse} times `b`.
- *
- * With `@johnhenry/math` 0.0.1, which npm installs on Node 24, a component that is not determined is 0 instead.
  */
 export function solve(a: Tensor, b: Tensor): Tensor {
   return fromVector(MatrixMath.solve(toMatrix(a), toVector(b)));
