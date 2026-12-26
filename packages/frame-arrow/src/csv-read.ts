@@ -33,7 +33,8 @@ function tokenizeCsv(text: string): string[][] {
   let field = "";
   let record: string[] = [];
   let inQuotes = false;
-  let i = 0;
+  // Excel and others put a byte order mark in front of a UTF-8 file. It says how the text is encoded and is not part of it.
+  let i = text.startsWith("\ufeff") ? 1 : 0;
 
   const pushField = () => {
     record.push(field);
@@ -113,11 +114,17 @@ function distinctNames(names: readonly string[]): string[] {
   });
 }
 
+const describe = (value: unknown): string => (value === null || value === undefined ? String(value) : `of type ${typeof value}`);
+
 /** Names and rows of a CSV file. Every row has as many cells as there are names, and no name occurs twice. */
-function readRecords(text: string, options: FromCsvOptions): { names: readonly string[]; rows: string[][] } {
-  const { header, hasHeader = true } = options;
+function readRecords(text: string, options: FromCsvOptions | null | undefined): { names: readonly string[]; rows: string[][] } {
+  const { header, hasHeader = true } = options ?? {};
   if (header !== undefined && !Array.isArray(header)) {
     throw new TypeError('Frame.fromCSV: `header` must be an array of column names, such as ["a", "b"]. For a file without a header row, also pass hasHeader: false.');
+  }
+  const wrong = header ? Array.from(header as readonly unknown[]).findIndex((name) => typeof name !== "string") : -1;
+  if (wrong !== -1) {
+    throw new TypeError(`Frame.fromCSV: every name in \`header\` must be a string, but name ${wrong + 1} is ${describe(header?.[wrong])}.`);
   }
   const records = tokenizeCsv(text);
   if (hasHeader && records.length < 1) throw new Error("Need at least a header row.");
@@ -217,7 +224,7 @@ function arrowTypeForInferred(dtype: InferredDType) {
 }
 
 /** The table of a CSV text, with per-column dtype inferred from the CSV text itself. Used by `Frame.fromCSV`. */
-export function parseCsvToTable(text: string, options: FromCsvOptions = {}): Table {
+export function parseCsvToTable(text: string, options?: FromCsvOptions | null): Table {
   const { names, rows } = readRecords(text, options);
   const cols = new Map<string, Vector>();
   names.forEach((name, columnIndex) => {
