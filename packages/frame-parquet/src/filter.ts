@@ -3,7 +3,8 @@
  * `$not` and `$nor` around a comparison return every row that it does not match, and so the nulls too.
  */
 import type { ParquetQueryFilter, SchemaTree } from "hyparquet";
-import { isListGroup, isMapGroup } from "./schema.ts";
+import type { DType } from "@johnhenry/math-plus-frame-arrow";
+import { isListGroup, isMapGroup, mapLeafElement } from "./schema.ts";
 
 const ORDER = ["$gt", "$gte", "$lt", "$lte"];
 const OPERATORS = [...ORDER, "$eq", "$ne", "$in", "$nin", "$not"];
@@ -87,6 +88,46 @@ function childOf(node: SchemaTree, name: string): SchemaTree | undefined {
   return node.children.find((c) => c.element.name === name);
 }
 
+/** How many units of a timestamp column make a millisecond. */
+const PER_MS: Partial<Record<DType, bigint>> = { timestamp_ms: 1n, timestamp_us: 1000n, timestamp_ns: 1_000_000n };
+const DAY_MS = 86_400_000;
+
+const isDate = (value: unknown): value is Date => Object.prototype.toString.call(value) === "[object Date]"; // also one of another realm
+
+/**
+ * `filter` with each `Date` as the column or field stores it: a bigint in its own unit, or for a DATE the days since 1970.
+ * hyparquet would compare the number of milliseconds with it (issue #283). A `Date` with a time of day lies between two days.
+ */
+export function withStoredDates(filter: ParquetQueryFilter, paths: ReadonlyMap<string, string[]>, tree: SchemaTree): ParquetQueryFilter {
+  const stored = (key: string, value: unknown): unknown => {
+    if (isDate(value)) return storedDate(key, value, (paths.get(key) as string[]).reduce((node, name) => childOf(node, name) as SchemaTree, tree));
+    if (Array.isArray(value)) return value.map((v) => stored(key, v));
+    if (typeof value !== "object" || value === null || !isPlain(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([operator, v]) => [operator, stored(key, v)]));
+  };
+  return Object.fromEntries(
+    Object.entries(filter).map(([key, value]) =>
+      ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? [key, value.map((f) => withStoredDates(f, paths, tree))] : [key, stored(key, value)],
+    ),
+  ) as ParquetQueryFilter;
+}
+
+function storedDate(key: string, date: Date, node: SchemaTree): bigint | number {
+  const ms = date.getTime();
+  if (Number.isNaN(ms)) throw new Error(`readParquet: \`filter\`: the condition on "${key}" has an invalid Date`);
+  const dtype = node.children.length > 0 || isRepeated(node) ? undefined : mapLeafElement(node.element).dtype;
+  if (dtype === "date32") return ms / DAY_MS;
+  const perMs = dtype && PER_MS[dtype];
+  if (!perMs) throw new Error(`readParquet: \`filter\`: the condition on "${key}" has a Date, but it is not a timestamp or date column`);
+  return BigInt(ms) * perMs;
+}
+
+/** Whether `value` is an object as `{}` makes one, also in another realm, or one without a prototype. */
+function isPlain(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value) as object | null;
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
 const and = (filters: ParquetQueryFilter[]): ParquetQueryFilter => (filters.length === 1 ? (filters[0] as ParquetQueryFilter) : { $and: filters });
 
 /** The filters that together say that `condition` holds for the column or field `path`. */
@@ -115,10 +156,7 @@ function requireOperators(path: string, condition: object): void {
     throw new Error(`readParquet: \`filter\`: the condition on "${path}" ${what}`);
   };
   const known = `(available: ${OPERATORS.join(", ")})`;
-  const prototype = Object.getPrototypeOf(condition) as { constructor?: { name?: string } } | null;
-  const isPlain = prototype === null || Object.getPrototypeOf(prototype) === null; // also an object of another realm
-  if (condition instanceof Date) fail("is a Date; compare with the stored value, a bigint for a timestamp and a day count for a date");
-  if (!isPlain) fail(`is a ${prototype?.constructor?.name ?? "value"}, which cannot be compared`);
+  if (!isPlain(condition)) fail(`is a ${condition.constructor?.name ?? "value"}, which cannot be compared`);
   const unknown = Object.keys(condition).filter((key) => !OPERATORS.includes(key));
   if (unknown.length > 0) fail(`has an unknown operator ${unknown.map((key) => JSON.stringify(key)).join(", ")} ${known}`);
   if (Object.keys(condition).length === 0) fail(`has no operator ${known}`);
