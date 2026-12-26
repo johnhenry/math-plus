@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-adapter-math",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
@@ -10,7 +10,7 @@
     "@johnhenry/math": "npm:@johnhenry/math@^0.6.0",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2",
     "@johnhenry/math-plus-tensor-compile": "jsr:@johnhenry/math-plus-tensor-compile@^0.1.3",
-    "@johnhenry/math-plus-frame-arrow": "jsr:@johnhenry/math-plus-frame-arrow@^0.1.2"
+    "@johnhenry/math-plus-frame-arrow": "jsr:@johnhenry/math-plus-frame-arrow@^0.2.0"
   },
   "publish": {
     "include": [
