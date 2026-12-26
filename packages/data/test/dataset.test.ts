@@ -148,3 +148,28 @@ test("facade contract: curated names only — no count*, no raw group/reduce exp
   assert.equal(typeof Dataset.prototype.chunk, "function");
   assert.equal(typeof Dataset.prototype.fold, "function");
 });
+
+test("chunk and batch throw a RangeError for an invalid size", async () => {
+  for (const n of [0, -1, 1.5, Number.NaN]) {
+    await assert.rejects(fromAsync([1, 2, 3]).chunk(n).toArray(), RangeError, `chunk(${n})`);
+    await assert.rejects(fromAsync([1, 2, 3]).batch(n).toArray(), RangeError, `batch(${n})`);
+  }
+});
+
+test("a source that threw is not closed: mapConcurrent, prefetch and abortable do not call return()", async () => {
+  let closed = 0;
+  const source = {
+    [Symbol.asyncIterator]: () => ({
+      next: () => Promise.reject(new Error("source failed")),
+      return: () => {
+        closed++;
+        return Promise.resolve({ done: true as const, value: undefined });
+      },
+    }),
+  };
+  const ds = fromAsync<number>(() => source);
+  for (const pipeline of [ds.mapConcurrent((x) => x, { concurrency: 2 }), ds.prefetch(2), ds.abortable(new AbortController().signal)]) {
+    await assert.rejects(pipeline.toArray(), /source failed/);
+  }
+  assert.equal(closed, 0);
+});

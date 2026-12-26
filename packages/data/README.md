@@ -15,6 +15,10 @@ cancellation — producing `Tensor` batches shaped exactly for
 npm install @johnhenry/math-plus-data
 ```
 
+On Node 24, npm warns (`EBADENGINE`) that `@johnhenry/iteration` asks for Node 26. This package
+runs on Node 24 with it, and CI tests that. With npm's `engine-strict`, or Yarn 1, the install
+stops instead; use Node 26 there.
+
 ## Quick start
 
 ```js
