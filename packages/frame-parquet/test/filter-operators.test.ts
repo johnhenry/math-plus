@@ -20,10 +20,9 @@ test("an unknown operator throws and names the ones that exist, also beside a kn
   await assert.rejects(read({ v: { x: 1, y: 2 } }), /unknown operator "x", "y"/);
 });
 
-test("a condition without an operator throws: {}, a Date, bytes, a Set", async () => {
+test("a condition without an operator throws: {}, bytes, a Set", async () => {
   await assert.rejects(read({ v: {} }), /the condition on "v" has no operator \(available: /);
   await assert.rejects(read({ v: { $not: {} } }), /has no operator/);
-  await assert.rejects(read({ v: new Date() }), /the condition on "v" is a Date; compare with the stored value/);
   await assert.rejects(read({ v: new Uint8Array([1]) }), /is a Uint8Array, which cannot be compared/);
   await assert.rejects(read({ v: new Set([1]) }), /is a Set, which cannot be compared/);
 });

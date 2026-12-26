@@ -75,7 +75,10 @@ of entry points by design (deviation from issue #20's sketch, documented).
   ms, µs or ns.
 - **DATE columns read back as day counts** (`date32`: days since 1970-01-01,
   a `number`), and UINT_64 columns as `bigint`. A `filter` uses the same
-  values: `{ day: { $gte: 19783 } }`, not a `Date` or a string.
+  values, `{ day: { $gte: 19783 } }`, or a `Date`, which is turned into the unit
+  of the timestamp or date column. A date counts as midnight UTC, so a `Date`
+  with a time of day never equals one, and a timestamp without a time zone counts
+  as UTC. A `Date` on any other column throws.
 - **Text in files from version 0.0.5 or earlier:** the minimum and maximum of a
   text column can be wrong when the text is longer than 16 bytes and has
   characters outside ASCII, or when emoji and characters such as `～` are in one
@@ -100,7 +103,7 @@ of entry points by design (deviation from issue #20's sketch, documented).
   BYTE_ARRAY still throws.
 - **Conditions in a `filter`:** `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
   `$in`, `$nin` and `$not`, or a plain value, which means `$eq`. Any other
-  operator throws, and so do `{}`, a `Date` and bytes as a condition.
+  operator throws, and so do `{}` and bytes as a condition.
 - **Nulls in a `filter`:** `$gt`, `$gte`, `$lt` and `$lte` never match a null.
   `$not` and `$nor` around them do: `{ a: { $not: { $gte: 0 } } }` also returns
   the rows where `a` is null, unlike SQL, pyarrow and the Frame's own `filter`.

@@ -70,7 +70,7 @@ import { compressors } from "hyparquet-compressors";
 import { checkedSchema } from "./checked-schema.ts";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
 import { filterWithNames, standInsFor, withNames } from "./proto-name.ts";
-import { pathsOf, refusal, withoutNullMatches } from "./filter.ts";
+import { pathsOf, refusal, withoutNullMatches, withStoredDates } from "./filter.ts";
 import { arrowTypeFor, isDecimal, isMapGroup, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector, tableOf } from "./vector-build.ts";
 
@@ -225,6 +225,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
   }
 
+  const filter = options.filter && withoutNullMatches(withStoredDates(options.filter, filterPaths, tree));
   const nameOf = standInsFor(metadata.schema.map((e) => e.name), paths.flat());
   const rows = (await parquetReadObjects({
     file,
@@ -232,7 +233,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
     columns: options.columns?.map(nameOf),
-    filter: options.filter && filterWithNames(withoutNullMatches(options.filter), filterPaths, nameOf),
+    filter: filter && filterWithNames(filter, filterPaths, nameOf),
   })) as Record<string, unknown>[];
 
   const vectors = new Map<string, Vector>();
