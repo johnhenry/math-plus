@@ -2,7 +2,8 @@
  * The `filter` option, made to treat null as SQL, pyarrow and the Frame's own `filter` do, but for a negation:
  * `$not` and `$nor` around a comparison return every row that it does not match, and so the nulls too.
  */
-import type { ParquetQueryFilter } from "hyparquet";
+import type { ParquetQueryFilter, SchemaTree } from "hyparquet";
+import { isListGroup, isMapGroup } from "./schema.ts";
 
 const ORDER = ["$gt", "$gte", "$lt", "$lte"];
 const OPERATORS = [...ORDER, "$eq", "$ne", "$in", "$nin", "$not"];
@@ -26,11 +27,64 @@ export function withoutNullMatches(filter: ParquetQueryFilter): ParquetQueryFilt
   );
 }
 
-/** The columns and struct fields that `filter` names, each as its parts: "s.a" is ["s", "a"]. */
-export function pathsOf(filter: ParquetQueryFilter): string[][] {
-  return Object.entries(filter).flatMap(([key, value]) =>
-    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(pathsOf) : [key.split(".")],
-  );
+/**
+ * The columns and struct fields that `filter` names, each with its parts: "s.a" is the field "a" of "s", or the column
+ * "s.a". Throws for one that the file does not have; hyparquet would find null there (issues #254, #261).
+ */
+export function pathsOf(filter: ParquetQueryFilter, tree: SchemaTree): Map<string, string[]> {
+  const keys = (f: ParquetQueryFilter): string[] =>
+    Object.entries(f).flatMap(([key, value]) => (["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(keys) : [key]));
+  return new Map(keys(filter).map((key) => [key, pathOf(key, tree)]));
+}
+
+/** hyparquet compares a decimal rounded, and a map as an object that has lost the types and repeats of its keys. */
+export const refusal = (column: string): Error =>
+  new Error(`readParquet: \`filter\` cannot be used on column "${column}", which holds a map or a decimal; read it and filter the rows instead`);
+
+function pathOf(key: string, tree: SchemaTree): string[] {
+  const found = readings(key.split("."), tree);
+  if (found.length > 1) {
+    const meanings = found.map((path) => path.map((name) => JSON.stringify(name)).join(" > ")).join(" or ");
+    throw new Error(`readParquet: \`filter\`: "${key}" can mean ${meanings} in this file; read the rows and filter them instead`);
+  }
+  if (found[0]) return found[0];
+  const { node, path, rest } = lastFound(tree, key.split("."));
+  if (isMapGroup(node)) throw refusal(path[0] as string);
+  const names = node.children.map((c) => c.element.name).join(", ");
+  if (node === tree) throw new Error(`readParquet: \`filter\`: no such column "${rest[0]}" (available: ${names})`);
+  const isStruct = node.children.length > 0 && !isListGroup(node) && !isRepeated(node);
+  throw new Error(`readParquet: \`filter\`: "${path.join(".")}" has no field "${rest.join(".")}" (${isStruct ? `available: ${names}` : "it is not a struct"})`);
+}
+
+/** What the longest known names at the start of `parts` lead to, and the parts that are missing there. */
+function lastFound(node: SchemaTree, parts: string[], path: string[] = []): { node: SchemaTree; path: string[]; rest: string[] } {
+  for (let n = parts.length; n > 0; n--) {
+    const name = parts.slice(0, n).join(".");
+    const child = childOf(node, name);
+    if (child) return lastFound(child, parts.slice(n), [...path, name]);
+  }
+  return { node, path, rest: parts };
+}
+
+/** Every way to read `parts` as names from `node` on; a name can hold dots itself. */
+function readings(parts: string[], node: SchemaTree): string[][] {
+  if (parts.length === 0) return [[]];
+  return parts.flatMap((_, i) => {
+    const name = parts.slice(0, i + 1).join(".");
+    const child = childOf(node, name);
+    return child ? readings(parts.slice(i + 1), child).map((path) => [name, ...path]) : [];
+  });
+}
+
+/** A column or field that is repeated without a LIST group: a cell is a list of what `node` describes. */
+const isRepeated = (node: SchemaTree): boolean => node.path.length > 0 && node.element.repetition_type === "REPEATED";
+
+/** The column or struct field `name`, or for a number the element of a list. */
+function childOf(node: SchemaTree, name: string): SchemaTree | undefined {
+  if (isMapGroup(node)) return undefined;
+  if (isListGroup(node)) return /^\d+$/.test(name) ? node.children[0]?.children[0] : undefined;
+  if (isRepeated(node)) return /^\d+$/.test(name) ? { ...node, element: { ...node.element, repetition_type: "REQUIRED" } } : undefined;
+  return node.children.find((c) => c.element.name === name);
 }
 
 const and = (filters: ParquetQueryFilter[]): ParquetQueryFilter => (filters.length === 1 ? (filters[0] as ParquetQueryFilter) : { $and: filters });

@@ -11,7 +11,7 @@ import { type FromCsvOptions, parseCsvToTable } from "./csv-read.ts";
 import { describeField, describeSchema, type DType, type FieldDescriptor } from "./dtype.ts";
 import { collectPlan, collectPlanAsync } from "./execute.ts";
 import type { Expr } from "./expr.ts";
-import { withSingleDictionaries } from "./ipc-dictionaries.ts";
+import { schemaWithInt32Indices, withInt32Indices, withSingleDictionaries } from "./ipc-dictionaries.ts";
 import {
   type FillNullValue,
   type JoinOptions,
@@ -25,6 +25,7 @@ import { checkedNames, refuseRepeatedNames } from "./plan-names.ts";
 import { Series } from "./series.ts";
 import { withNullability } from "./nullable.ts";
 import { frameToTensor } from "./tensor.ts";
+import { withWritableNames } from "./ipc-names.ts";
 
 export type { FillNullValue, JoinOptions, JoinHow, SortKey, Wanted } from "./plan.ts";
 export type { FieldDescriptor } from "./dtype.ts";
@@ -56,7 +57,8 @@ export class Frame {
   static fromArrow(table: Table): Frame {
     const advice = "Rename one of them, or pick columns by position with the Arrow table's selectAt([...]), before making a Frame.";
     refuseRepeatedNames("Frame.fromArrow", table.schema.names as string[], advice);
-    return new Frame({ kind: "source", table }, table);
+    const readable = withInt32Indices(table);
+    return new Frame({ kind: "source", table: readable }, readable);
   }
 
   static fromIPC(bytes: Uint8Array): Frame {
@@ -94,7 +96,7 @@ export class Frame {
    */
   static fromLazySource(schema: Schema, read: (wanted: Wanted) => Promise<Table>): Frame {
     refuseRepeatedNames("Frame.fromLazySource", schema.names as string[], "Give every column its own name.");
-    return Frame.internalFromPlan({ kind: "lazySource", schema, read });
+    return Frame.internalFromPlan({ kind: "lazySource", schema: schemaWithInt32Indices(schema), read });
   }
 
   /** Static form. See also the `.concat(...others)` instance method (a thin wrapper around this). */
@@ -250,7 +252,7 @@ export class Frame {
     // Leave out batches without rows: Arrow writes them without the dictionaries they refer to, or with fewer columns
     // than the schema has, and pyarrow refuses such a file.
     const rows = new Table(table.schema, table.batches.filter((batch) => batch.numRows > 0));
-    return tableToIPC(withSingleDictionaries(rows), "file");
+    return tableToIPC(withWritableNames(withSingleDictionaries(rows)), "file");
   }
 
   nullCount(): Record<string, number> {
