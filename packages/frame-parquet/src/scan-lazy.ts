@@ -67,7 +67,7 @@ export type ScanParquetLazyOptions = ReadParquetOptions;
  * byte-counting wrapper, without going through the filesystem glob.
  */
 export async function lazyParquetFrame(file: AsyncBuffer, options: ReadParquetOptions = {}): Promise<Frame> {
-  const metadata = await parquetMetadataAsync(file, { parsers: READ_PARSERS, initialFetchSize: options.initialFetchSize });
+  const metadata = await parquetMetadataAsync(file, { parsers: READ_PARSERS, initialFetchSize: options.initialFetchSize, geoparquet: false });
   const tree = checkedSchema(metadata, file.byteLength);
   const allNames = topLevelColumnNames(tree);
   const missing = options.columns?.find((name) => !allNames.includes(name));

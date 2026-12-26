@@ -1,14 +1,18 @@
 /** What guards hyparquet against damaged files: a check of the footer. */
 import { type FileMetaData, parquetSchema, type SchemaTree } from "hyparquet";
+import { markGeometry } from "./geometry.ts";
 
 /**
  * The schema tree of `metadata`, after checking the column chunks of every row group against it and against the size of
  * the file. hyparquet starts reading the first columns before it looks at the later ones, and stops at a wrong path or
  * offset, or never looks at a second copy of a column. Then nothing handles the errors of the reads that it started: an
  * unhandled rejection, which ends a Node process.
+ *
+ * It also marks the geometry columns, in the tree and in `metadata`: read that with `geoparquet: false`.
  */
 export function checkedSchema(metadata: FileMetaData, byteLength: number): SchemaTree {
   const tree = parquetSchema(metadata);
+  markGeometry(tree, metadata);
   const leaves = new Map<string, SchemaTree[]>();
   const visit = (node: SchemaTree): void => {
     const key = JSON.stringify(node.path);

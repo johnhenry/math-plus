@@ -78,6 +78,7 @@ import {
 } from "apache-arrow";
 import type { SchemaElement, SchemaTree } from "hyparquet";
 import type { DType } from "@johnhenry/math-plus-frame-arrow";
+import { mayBeGeometry } from "./geometry.ts";
 
 export class UnsupportedParquetTypeError extends TypeError {
   constructor(columnName: string, detail: string) {
@@ -159,6 +160,9 @@ function mapInt64(element: SchemaElement): ParquetColumnType {
 
 function mapByteArray(element: SchemaElement): ParquetColumnType {
   const { converted_type, logical_type, name } = element;
+  if (mayBeGeometry(element)) {
+    throw new UnsupportedParquetTypeError(name, 'BYTE_ARRAY without a type, which may be a geometry: the "geo" metadata of the file is not valid JSON');
+  }
   if (converted_type === undefined && logical_type === undefined) return { dtype: "utf8" };
   if (converted_type === "UTF8" || logical_type?.type === "STRING") return { dtype: "utf8" };
   throw new UnsupportedParquetTypeError(
