@@ -69,7 +69,7 @@ test("a key of a map is refused, whether the map is read or not", async () => {
   await onEveryRoute(frame({ m, st: s.toArrow().getChild("s") }), async (rows) => {
     for (const columns of [["k"], ["k", "m", "st"]]) {
       for (const key of ["m.color", "m", "st.m.color", "st.m", "m.key_value.key"]) {
-        await assert.rejects(rows({ [key]: { $eq: 1 } }, columns), new RegExp(`cannot be used on column "${key.split(".")[0]}", which holds a map or a decimal; read it and filter the rows instead`), key);
+        await assert.rejects(rows({ [key]: { $eq: 1 } }, columns), new RegExp(`cannot be used on "${key.split(".")[0]}", which holds a map; read the column and filter the result of `), key);
       }
     }
     assert.deepEqual(await rows({ "st.x": { $gte: 2 } }), [2, 3]);

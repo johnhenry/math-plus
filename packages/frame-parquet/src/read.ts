@@ -114,6 +114,10 @@ function compares(is: (node: SchemaTree) => boolean, tree: SchemaTree, path: rea
   return node !== tree && holds(node);
 }
 
+/** Whether a cell of the column is a single value, not a list, struct or map. */
+const isPlainColumn = (tree: SchemaTree, name: string): boolean =>
+  tree.children.some((c) => c.element.name === name && c.children.length === 0 && c.element.repetition_type !== "REPEATED");
+
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
 
 const holdsRenamed = (type: DataType, nameOf: (name: string) => string): boolean =>
@@ -220,10 +224,14 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
   const paths = [...filterPaths.values()];
   const refused = paths.find((path) => annotated.has(path[0] as string) || compares(isMapGroup, tree, path));
-  if (refused) throw refusal(refused[0] as string);
+  if (refused) {
+    const [name] = refused as [string];
+    if (compares(isMapGroup, tree, [name])) throw refusal(name, "map");
+    throw refusal(name, "decimal", !isPlainColumn(tree, name));
+  }
   const rounded = paths.find((path) => compares((n) => isDecimal(n.element), tree, path));
   if (rounded) {
-    throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
+    throw refusal(rounded.join("."), "decimal", !isPlainColumn(tree, rounded[0] as string));
   }
 
   const filter = options.filter && withoutNullMatches(withStoredDates(options.filter, filterPaths, tree));

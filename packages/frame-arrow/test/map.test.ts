@@ -125,3 +125,22 @@ print(json.dumps([str(o[c].type) == str(t[c].type) and o[c].to_pylist() == t[c].
     rmSync(dir, { recursive: true });
   }
 });
+
+test("a comparison on a map, list or struct column throws, on either side and without rows (issue #292)", () => {
+  const point = new Struct([new Field("x", new Int32(), true)]);
+  const frame = sample().withColumns({ one: lit(1) });
+  const nested = Frame.fromArrow(new Table({ st: buildVector([{ x: 1 }, null], point), li: buildVector([[1], []], list(new Int32())) }));
+  const cases: [Frame, string, string][] = [[frame, "sm", "map"], [frame, "lm", "list"], [nested, "st", "struct"], [nested, "li", "list"]];
+  for (const [f, name, kind] of cases) {
+    const message = new RegExp(`does not work on column "${name}", which holds a ${kind}; filter the result of toRows\\(\\)`);
+    for (const op of ["eq", "ne", "lt", "lte", "gt", "gte"] as const) {
+      assert.throws(() => f.filter(col(name)[op]("a")).toRows(), message, `${name} ${op}`);
+      assert.throws(() => f.filter(lit(1)[op](col(name))).toRows(), message, `${name} ${op} on the right`);
+    }
+    assert.throws(() => f.limit(0).filter(col(name).eq("a")).toRows(), message);
+    assert.throws(() => f.withColumns({ r: col(name).eq(col(name)) }).toRows(), message);
+  }
+  // what the message says to do, and a count of the cells that are there
+  assert.deepEqual(frame.toRows().filter((row) => (row.sm as [string, number][] | null)?.some(([key]) => key === "a")).map((row) => row.i), [0]);
+  assert.deepEqual(frame.groupBy("one").aggregate({ n: fn.count(col("sm")) }).getSeries("n").toArray(), [3n]);
+});

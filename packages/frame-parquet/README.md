@@ -95,12 +95,15 @@ of entry points by design (deviation from issue #20's sketch, documented).
   column; with the older `TIME_MILLIS`/`TIME_MICROS` annotation they throw.
 - **MAP columns read as arrays of `[key, value]` pairs** (`map`), so keys keep
   their type and order and repeated keys are not lost. Lists, structs and maps
-  may be nested two levels deep. A `filter` on a MAP column that
-  is read throws.
+  may be nested two levels deep. A `filter` on a MAP column throws, also when
+  `columns` leaves it out, and the Frame's own `filter` cannot compare a map
+  either. Read the column and filter the rows:
+  `frame.toRows().filter((row) => row.m?.some(([key, value]) => key === "a" && value === 1))`.
 - **DECIMAL columns read as exact decimal text** (`decimal128`, up to 38
   digits), and are written as DECIMAL in 16 bytes. A `filter` on a DECIMAL
   column throws, also when `columns` leaves it out; read it and use the Frame's
-  own `filter`, which compares exactly. Files written here carry no minimum and maximum for such
+  own `filter`, which compares exactly. For a decimal inside a list, struct or map,
+  filter the rows of `toRows()`, where it is text. Files written here carry no minimum and maximum for such
   columns, so a reader cannot skip row groups by them. DECIMAL stored as
   BYTE_ARRAY still throws.
 - **Conditions in a `filter`:** `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
