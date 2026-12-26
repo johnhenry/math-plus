@@ -62,6 +62,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   file containing an INT96 column throws immediately even if you never
   select it. The eager `readParquet` path can select *around* an unsupported
   column.
+- **GeoParquet:** a geometry column throws `UnsupportedParquetTypeError`. Read the
+  others with `columns`.
 - **Two columns with one name:** a file that has them throws, unless `columns`
   leaves that name out. Such a file cannot be read with a `filter`.
 - **Names in a `filter`:** `s.x` is the field `x` of the struct `s`, or a column

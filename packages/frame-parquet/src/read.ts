@@ -192,6 +192,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   const metadata = await parquetMetadataAsync(file, {
     parsers: READ_PARSERS,
     initialFetchSize: options.initialFetchSize,
+    geoparquet: false, // checkedSchema does this
   });
   const tree = checkedSchema(metadata, file.byteLength);
   const allNames = topLevelColumnNames(tree);
