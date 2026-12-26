@@ -69,9 +69,9 @@ import { withoutCutText } from "./cut-text.ts";
 import { compressors } from "hyparquet-compressors";
 import { checkedSchema } from "./checked-schema.ts";
 import { Frame } from "@johnhenry/math-plus-frame-arrow";
-import { filterWithNames, standInFor, withNames } from "./proto-name.ts";
-import { pathsOf, withoutNullMatches } from "./filter.ts";
-import { arrowTypeFor, isDecimal, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
+import { filterWithNames, standInsFor, withNames } from "./proto-name.ts";
+import { pathsOf, refusal, withoutNullMatches } from "./filter.ts";
+import { arrowTypeFor, isDecimal, isMapGroup, mapNamedColumns, topLevelColumnNames } from "./schema.ts";
 import { buildVector, tableOf } from "./vector-build.ts";
 
 /** See this module's doc comment for why this is a complete `ParquetParsers`. */
@@ -102,33 +102,27 @@ function withoutAnnotations(metadata: FileMetaData, tree: SchemaTree, names: Rea
   return { ...metadata, schema, row_groups: withoutCutText(metadata) };
 }
 
-/** The columns a hyparquet filter reads, as paths: `["a"]`, or `["s", "x"]` for a struct field. */
-function filterPaths(filter: ParquetQueryFilter): string[][] {
-  return Object.entries(filter).flatMap(([key, value]) =>
-    ["$and", "$or", "$nor"].includes(key) && Array.isArray(value) ? value.flatMap(filterPaths) : [key.split(".")],
-  );
-}
-
-/** Whether a filter on `path` would compare a decimal, which hyparquet reads as a rounded `number`. */
-function comparesDecimal(tree: SchemaTree, path: readonly string[]): boolean {
+/** Whether a filter on `path` would compare a cell with something in it that `is` picks: a decimal, or a map. */
+function compares(is: (node: SchemaTree) => boolean, tree: SchemaTree, path: readonly string[]): boolean {
   let node = tree;
   for (const name of path) {
     const child = node.children.find((c) => c.element.name === name);
     if (!child) break;
     node = child;
   }
-  const holdsDecimal = (n: SchemaTree): boolean => isDecimal(n.element) || n.children.some(holdsDecimal);
-  return node !== tree && holdsDecimal(node);
+  const holds = (n: SchemaTree): boolean => is(n) || n.children.some(holds);
+  return node !== tree && holds(node);
 }
 
 const holdsAnnotated = (type: DataType): boolean => DataType.isMap(type) || DataType.isDecimal(type) || (type.children ?? []).some((f: Field) => holdsAnnotated(f.type));
 
-const holdsProto = (type: DataType): boolean => (type.children ?? []).some((f: Field) => f.name === "__proto__" || holdsProto(f.type));
+const holdsRenamed = (type: DataType, nameOf: (name: string) => string): boolean =>
+  (type.children ?? []).some((f: Field) => nameOf(f.name) !== f.name || holdsRenamed(f.type, nameOf));
 
 /** `value`, a cell of type `type` as hyparquet assembled it from {@link withoutAnnotations}'s schema, with every map in
  * it as `[key, value]` pairs, every decimal as its unscaled integer and every field under its own name. */
 function fromStored(value: unknown, type: DataType, nameOf: (name: string) => string): unknown {
-  if (value === null || value === undefined || !(holdsAnnotated(type) || holdsProto(type))) return value;
+  if (value === null || value === undefined || !(holdsAnnotated(type) || holdsRenamed(type, nameOf))) return value;
   if (DataType.isDecimal(type)) {
     const unscaled =
       value instanceof Uint8Array
@@ -212,11 +206,7 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
     }
     wantedNames = [...options.columns];
   }
-  const filtered = options.filter ? pathsOf(options.filter) : [];
-  const unknown = filtered.find(([name]) => !allNames.includes(name as string));
-  if (unknown) {
-    throw new Error(`readParquet: \`filter\`: no such column "${unknown[0]}" (available: ${allNames.join(", ")})`);
-  }
+  const filterPaths = options.filter ? pathsOf(options.filter, tree) : new Map<string, string[]>();
   const twice = options.filter && allNames.find((name, i) => allNames.indexOf(name) !== i);
   if (twice !== undefined) {
     throw new Error(`readParquet: \`filter\` cannot be used on a file with more than one column called "${twice}"`);
@@ -227,24 +217,22 @@ export async function readParquetFile(file: AsyncBuffer, options: ReadParquetOpt
   const columnSchemas = mapNamedColumns(tree, wantedNames);
 
   const annotated = new Set(columnSchemas.filter((c) => holdsAnnotated(arrowTypeFor(c))).map((c) => c.name));
-  const paths = options.filter ? filterPaths(options.filter) : [];
-  const refused = paths.find(([name]) => annotated.has(name as string));
-  if (refused) {
-    throw new Error(`readParquet: \`filter\` cannot be used on column "${refused[0]}", which holds a map or a decimal; read it and filter the rows instead`);
-  }
-  const rounded = paths.find((path) => comparesDecimal(tree, path));
+  const paths = [...filterPaths.values()];
+  const refused = paths.find((path) => annotated.has(path[0] as string) || compares(isMapGroup, tree, path));
+  if (refused) throw refusal(refused[0] as string);
+  const rounded = paths.find((path) => compares((n) => isDecimal(n.element), tree, path));
   if (rounded) {
     throw new Error(`readParquet: \`filter\` cannot be used on "${rounded.join(".")}", which holds a decimal; read the column and filter the rows instead`);
   }
 
-  const nameOf = standInFor([...metadata.schema.map((e) => e.name), ...filtered.flat()]);
+  const nameOf = standInsFor(metadata.schema.map((e) => e.name), paths.flat());
   const rows = (await parquetReadObjects({
     file,
     metadata: withNames(withoutAnnotations(metadata, tree, annotated), nameOf),
     compressors, // unconditional — see module doc
     parsers: READ_PARSERS,
     columns: options.columns?.map(nameOf),
-    filter: options.filter && filterWithNames(withoutNullMatches(options.filter), nameOf),
+    filter: options.filter && filterWithNames(withoutNullMatches(options.filter), filterPaths, nameOf),
   })) as Record<string, unknown>[];
 
   const vectors = new Map<string, Vector>();

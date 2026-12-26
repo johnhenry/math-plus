@@ -202,7 +202,7 @@ export function mapLeafElement(element: SchemaElement): ParquetColumnType {
  * `isListLike`, which this package deliberately does not import since it
  * lives under hyparquet's `src/` rather than its public `index.js` surface).
  */
-function isListGroup(child: SchemaTree): boolean {
+export function isListGroup(child: SchemaTree): boolean {
   return child.element.converted_type === "LIST" || child.element.logical_type?.type === "LIST";
 }
 
@@ -210,7 +210,7 @@ function isListGroup(child: SchemaTree): boolean {
  * but the outer group (what this function is called with) always carries
  * `converted_type: 'MAP'` and/or `logical_type: { type: 'MAP' }` — checking
  * both covers writers that only emit one. */
-function isMapGroup(child: SchemaTree): boolean {
+export function isMapGroup(child: SchemaTree): boolean {
   return child.element.converted_type === "MAP" || child.element.logical_type?.type === "MAP";
 }
 
