@@ -1,5 +1,18 @@
 # @johnhenry/math-plus-frame-parquet
 
+## 0.4.0
+
+### Minor Changes
+
+- 97b5f34: The error for a `filter` of `readParquet` on a map or a decimal says which of the two the column holds, and what to do instead. It used to say "filter the rows" for both. For a decimal column that is the Frame's own `filter`. For a map, or a decimal inside a list, struct or map, it is a filter on the result of `toRows()`; the README has an example.
+
+  **Update `math-plus-frame-arrow` and `math-plus-frame-parquet` together.** This version needs the new `math-plus-frame-arrow`. If only one of them is updated, npm installs two copies of `math-plus-frame-arrow`, and `col` and `fn` from your copy fail on a Frame that `readParquet` returns.
+
+### Patch Changes
+
+- Updated dependencies [97b5f34]
+  - @johnhenry/math-plus-frame-arrow@0.2.0
+
 ## 0.3.1
 
 ### Patch Changes

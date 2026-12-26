@@ -1,5 +1,12 @@
 # @johnhenry/math-plus-fft
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [e55c3e7]
+  - @johnhenry/math-plus-scalar-types@0.0.6
+
 ## 0.0.6
 
 ### Patch Changes
