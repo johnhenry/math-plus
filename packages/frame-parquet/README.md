@@ -77,7 +77,8 @@ of entry points by design (deviation from issue #20's sketch, documented).
   a `number`), and UINT_64 columns as `bigint`. A `filter` uses the same
   values, `{ day: { $gte: 19783 } }`, or a `Date`, which is turned into the unit
   of the timestamp or date column. A date counts as midnight UTC, so a `Date`
-  with a time of day never equals one. A `Date` on any other column throws.
+  with a time of day never equals one, and a timestamp without a time zone counts
+  as UTC. A `Date` on any other column throws.
 - **Text in files from version 0.0.5 or earlier:** the minimum and maximum of a
   text column can be wrong when the text is longer than 16 bytes and has
   characters outside ASCII, or when emoji and characters such as `～` are in one
