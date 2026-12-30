@@ -318,7 +318,7 @@ test("addSelfTypes: inserts the directive once (after a #! line), shifts the sou
 test("ranges on @johnhenry/math and @johnhenry/iteration also accept the current minor", () => {
   // A caret range on 0.0.x matches that one version only, so it alone installs a second, stale copy beside the
   // consumer's.
-  const current: Record<string, string> = { "@johnhenry/math": "^0.6.0", "@johnhenry/iteration": "^0.3.0" };
+  const current: Record<string, string> = { "@johnhenry/math": "^0.7.0", "@johnhenry/iteration": "^0.3.0" };
   const stale: string[] = [];
   for (const { dir } of discoverWorkspacePackages()) {
     const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
@@ -336,7 +336,7 @@ test("ranges on @johnhenry/math and @johnhenry/iteration also accept the current
 
 test("no range on @johnhenry/math accepts a version before 0.5 (issue #293)", () => {
   // npm prefers a version whose engines.node fits. For "^0.0.1 || ^0.5.0" that is math 0.0.1 on Node 24, which gives
-  // numbers for a singular matrix, while the tests here run with the version of the lockfile. math 0.5 and 0.6 work on Node 24.
+  // numbers for a singular matrix, while the tests here run with the version of the lockfile. math 0.5 to 0.7 work on Node 24.
   const ranges = discoverWorkspacePackages().flatMap(({ dir }) => {
     const pkg = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
     return ["dependencies", "devDependencies", "peerDependencies"].flatMap((field) => pkg[field]?.["@johnhenry/math"] ?? []);
