@@ -4,7 +4,7 @@
   "license": "MIT",
   "exports": "./src/index.ts",
   "imports": {
-    "@johnhenry/math": "npm:@johnhenry/math@^0.6.0",
+    "@johnhenry/math": "npm:@johnhenry/math@^0.7.0",
     "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.2",
     "@modelcontextprotocol/server": "npm:@modelcontextprotocol/server@^2.5.0",
     "zod": "npm:zod@^4.2.0"
