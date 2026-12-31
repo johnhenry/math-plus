@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-adapter-math",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Bridge between @johnhenry/math (Vector/Matrix, science/CAS side) and @johnhenry/math-plus-tensor-core (Tensor, engineering side) — Matrix/Vector <-> Tensor conversion (issue #14); Symbolic->tensor-compile IR (issue #15) and Symbolic->frame-arrow Expr (issue #38) compile targets, plus the DualNumber oracle, land here too",
   "type": "module",
   "exports": {
