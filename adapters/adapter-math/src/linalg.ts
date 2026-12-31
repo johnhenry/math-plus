@@ -123,7 +123,8 @@ export function rref(a: Tensor): Tensor {
 }
 
 /**
- * Matrix rank: the number of singular values that are not 0 to working precision, relative to the largest one.
+ * Matrix rank: the number of singular values that are larger than their possible rounding error. Rows or columns that are
+ * smaller than the others by a factor of about 1e15 or more can count as rounding errors.
  * Reference-speed. A Tensor is f32 by default: rounding to it can make a singular matrix regular, so use f64 here.
  */
 export function rank(a: Tensor): number {
