@@ -1,5 +1,24 @@
 # @johnhenry/math-plus-web
 
+## 0.6.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
+### Patch Changes
+
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-adapter-math@0.4.0
+  - @johnhenry/math-plus-data@0.2.0
+  - @johnhenry/math-plus-fft@0.0.9
+  - @johnhenry/math-plus-frame-arrow@0.3.0
+  - @johnhenry/math-plus-image@0.0.5
+  - @johnhenry/math-plus-signal@0.4.0
+  - @johnhenry/math-plus-tensor-autograd@0.2.0
+  - @johnhenry/math-plus-tensor-core@0.3.0
+  - @johnhenry/math-plus-unit@0.0.4
+
 ## 0.5.0
 
 ### Minor Changes

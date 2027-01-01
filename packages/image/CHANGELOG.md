@@ -1,5 +1,13 @@
 # @johnhenry/math-plus-image
 
+## 0.0.5
+
+### Patch Changes
+
+- 1b29188: Needs Node 26 or newer.
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-tensor-core@0.3.0
+
 ## 0.0.4
 
 ### Patch Changes

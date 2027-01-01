@@ -1,5 +1,11 @@
 # @johnhenry/math-plus-safetensors
 
+## 0.2.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
 ## 0.1.3
 
 ### Patch Changes
