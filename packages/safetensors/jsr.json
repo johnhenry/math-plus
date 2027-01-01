@@ -7,7 +7,7 @@
     "./tensor": "./src/tensor.ts"
   },
   "imports": {
-    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.2.0"
+    "@johnhenry/math-plus-tensor-core": "jsr:@johnhenry/math-plus-tensor-core@^0.3.0"
   },
   "publish": {
     "include": [

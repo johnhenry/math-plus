@@ -107,7 +107,7 @@ Tensor order is preserved exactly as written, even for integer-like names.
 - **dtypes:** BOOL, U8/I8, U16/I16, F16, BF16, U32/I32, F32, U64/I64, F64.
   FP8 (`F8_E4M3`, `F8_E5M2`, …), `F4`/`F6`, and `C64` are rejected with
   `InvalidDtype` (the whole file, not just that tensor).
-- **F16 needs `Float16Array`** (Node ≥ 24, Bun, Deno, Chrome 135+, Firefox
+- **F16 needs `Float16Array`** (Node ≥ 26, Bun, Deno, Chrome 135+, Firefox
   129+, Safari 18.2+); without it `view`/`read`/`toF32` of F16 throw
   `Float16Unavailable`. BF16 has no native array: views are `Uint16Array`
   bit patterns; `toF32` widens exactly.

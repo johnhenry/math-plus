@@ -17,9 +17,7 @@ npx -y @johnhenry/math-plus-mcp
 claude mcp add math-plus -- npx -y @johnhenry/math-plus-mcp
 ```
 
-On Node 24, npm warns (`EBADENGINE`) that `@johnhenry/math` asks for Node 26. The server
-runs on Node 24 with it, and CI tests that. With npm's `engine-strict`, or Yarn 1, the install
-stops instead; use Node 26 there.
+Needs Node 26 or newer.
 
 ## Skills
 
