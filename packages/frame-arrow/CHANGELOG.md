@@ -1,5 +1,16 @@
 # @johnhenry/math-plus-frame-arrow
 
+## 0.3.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
+### Patch Changes
+
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-special@0.2.0
+
 ## 0.2.0
 
 ### Minor Changes

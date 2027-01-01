@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/math-plus-signal",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "convolve/stft/istft/findPeaks/sosFilter/butter/resamplePoly for math-plus (issue #44) — v2/v3 SciPy-equivalent bundle, the signal-processing slice",
   "type": "module",
   "exports": {
@@ -23,9 +23,9 @@
     "test:bun": "bun test ./test/"
   },
   "dependencies": {
-    "@johnhenry/math-plus-fft": "^0.0.8",
-    "@johnhenry/math-plus-scalar-types": "^0.0.7",
-    "@johnhenry/math-plus-tensor-core": "^0.2.2"
+    "@johnhenry/math-plus-fft": "^0.0.9",
+    "@johnhenry/math-plus-scalar-types": "^0.0.8",
+    "@johnhenry/math-plus-tensor-core": "^0.3.0"
   },
   "repository": {
     "type": "git",

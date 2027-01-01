@@ -1,5 +1,11 @@
 # @johnhenry/math-plus-scalar-types
 
+## 0.0.8
+
+### Patch Changes
+
+- 1b29188: Needs Node 26 or newer.
+
 ## 0.0.7
 
 ### Patch Changes

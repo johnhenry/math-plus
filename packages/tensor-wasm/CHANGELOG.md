@@ -1,5 +1,16 @@
 # @johnhenry/math-plus-tensor-wasm
 
+## 0.2.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
+### Patch Changes
+
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-telemetry@0.0.4
+
 ## 0.1.3
 
 ### Patch Changes

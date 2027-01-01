@@ -1,5 +1,17 @@
 # @johnhenry/math-plus-tensor-mlx
 
+## 0.3.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
+### Patch Changes
+
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-tensor-core@0.3.0
+  - @johnhenry/math-plus-tensor-cpu@0.4.0
+
 ## 0.2.3
 
 ### Patch Changes

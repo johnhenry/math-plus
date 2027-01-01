@@ -1,5 +1,18 @@
 # @johnhenry/math-plus-signal
 
+## 0.4.0
+
+### Minor Changes
+
+- 1b29188: Needs Node 26 or newer.
+
+### Patch Changes
+
+- Updated dependencies [1b29188]
+  - @johnhenry/math-plus-fft@0.0.9
+  - @johnhenry/math-plus-scalar-types@0.0.8
+  - @johnhenry/math-plus-tensor-core@0.3.0
+
 ## 0.3.4
 
 ### Patch Changes
