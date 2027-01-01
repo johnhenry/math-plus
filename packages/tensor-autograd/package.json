@@ -27,7 +27,7 @@
     "@johnhenry/math-plus-tensor-core": "^0.2.2"
   },
   "peerDependencies": {
-    "@johnhenry/math-plus-safetensors": "^0.0.0 || ^0.1.0"
+    "@johnhenry/math-plus-safetensors": "^0.0.0 || ^0.1.0 || ^0.2.0"
   },
   "peerDependenciesMeta": {
     "@johnhenry/math-plus-safetensors": {
@@ -46,7 +46,7 @@
   "license": "MIT",
   "sideEffects": false,
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "publishConfig": {
     "access": "public",

@@ -8,10 +8,8 @@ npm test -w @johnhenry/math-plus-tensor-core
 ```
 
 Tests are TypeScript run directly by `node --test` (native type stripping). The floor is
-`engines.node >=24.0.0` everywhere (root and every package; `test/manifest-drift.test.ts` enforces
-that they agree) and CI tests exactly that floor. Nothing needs Node 26: there is no Node-26-only API
-in the repo, and `Float16Array`, `Math.f16round` and `node --test` on `.ts` all work on 24.9, where
-the full suite passes.
+`engines.node >=26.0.0` everywhere (root and every package; `test/manifest-drift.test.ts` enforces
+that they agree) and CI tests exactly that floor.
 
 ## Running under Bun
 

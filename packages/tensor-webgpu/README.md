@@ -29,7 +29,7 @@ on the same runtime. It also keeps the measured WASM-vs-WebGPU GEMM
 threshold. The pre-0.2 `GPUDevice` + `GPUTensor` API was removed in 0.3.0
 (see [Removed in 0.3.0](#removed-in-030)).
 
-Browsers use `navigator.gpu`. Deno uses its built-in WebGPU. Node ≥ 24 and
+Browsers use `navigator.gpu`. Deno uses its built-in WebGPU. Node ≥ 26 and
 Bun ≥ 1.2 use Dawn, through the `webgpu` package that backend-webgpu
 depends on.
 

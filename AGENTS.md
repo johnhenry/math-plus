@@ -79,7 +79,7 @@ following, not just `npm init`:
   through `test/harness.ts` with its own `bun:test` import (never
   `import { test } from "node:test"`; see docs/TESTING.md "Running under
   Bun" for why). `test/manifest-drift.test.ts` enforces both.
-- `engines.node` identical to the root's (currently `>=24.0.0`).
+- `engines.node` identical to the root's (currently `>=26.0.0`).
 - `"build": "tsc -p tsconfig.json && node ../../scripts/rewrite-dts-extensions.mjs"`:
   the post-build step rewrites the `./x.ts` specifiers tsc leaves in
   `dist/*.d.ts` and adds Deno's `@ts-self-types` to `dist/*.js`
